@@ -148,12 +148,15 @@ describe("Agents", () => {
     document.cookie = "csrfToken=token";
     const stream = new TransformStream();
     const writer = stream.writable.getWriter();
-    const fetch = vi.fn().mockResolvedValue(new Response(stream.readable));
+    const fetch = vi
+      .fn()
+      .mockImplementation(async (url: string) =>
+        url === "/api/agents.send"
+          ? new Response(stream.readable)
+          : new Response("{}")
+      );
     vi.stubGlobal("fetch", fetch);
     await render();
-    expect(container.querySelector("a")?.getAttribute("href")).toBe(
-      "/settings/ai"
-    );
     type("Edit");
     await render("hidden");
     await render();
@@ -166,7 +169,9 @@ describe("Agents", () => {
         body: expect.any(String),
       })
     );
-    const request = fetch.mock.calls[0][1];
+    const request = fetch.mock.calls.find(
+      ([url]) => url === "/api/agents.send"
+    )?.[1];
     expect(new Headers(request.headers).get("x-csrf-token")).toBe("token");
     expect(JSON.parse(request.body)).toEqual({
       documentId: doc.id,

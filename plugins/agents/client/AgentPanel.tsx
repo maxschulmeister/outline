@@ -473,9 +473,6 @@ function Conversation({ documentId }: { documentId: string }) {
                       nude
                     />
                   )}
-                  <SettingsLink to={settingsPath("ai")}>
-                    {t("Settings")}
-                  </SettingsLink>
                 </ModelControls>
                 {run ? (
                   <ComposerPrimitive.Cancel asChild>
@@ -541,12 +538,6 @@ const CompactSelect = styled(InputSelect)`
     min-height: 24px;
     line-height: 24px !important;
   }
-`;
-
-const SettingsLink = styled(Link)`
-  flex-shrink: 0;
-  font-size: 12px;
-  color: ${s("textSecondary")};
 `;
 
 const Viewport = styled(ThreadPrimitive.Viewport)`
