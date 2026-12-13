@@ -6,57 +6,40 @@ import type { EditorContext } from "../shared/types";
 /** The longest excerpt sent to the agent, matching the API limit. */
 const maxLength = 20_000;
 
-/** The most excerpts pinned to the composer at once. */
-const maxQuotes = 5;
-
 /**
- * Reads the part of the document the user is pointing at: the selected text,
- * or the block containing the cursor. This is the only editor-specific code
- * for agent context.
+ * Reads the text selected in the document editor. This is the only
+ * editor-specific code for agent context.
  *
  * @param editor the document editor.
- * @returns the selection or cursor context, or undefined if there is none.
+ * @returns the selection, or undefined if nothing is selected.
  */
 export function readEditorContext(editor: Editor): EditorContext | undefined {
   const { doc, selection } = editor.view.state;
-  const heading = sectionHeading(doc, selection.from);
-
-  if (!selection.empty) {
-    const text =
-      editor.serializer
-        .serialize(doc.cut(selection.from, selection.to))
-        .trim() || doc.textBetween(selection.from, selection.to, "\n").trim();
-    return text ? excerpt("selection", text, heading) : undefined;
-  }
-
-  // An empty block, such as a new line, is described by the block before it.
-  let block: Node | undefined;
-  let offset = 0;
-  doc.forEach((node, nodeOffset) => {
-    if (nodeOffset <= selection.from && (node.textContent || !block)) {
-      block = node;
-      offset = nodeOffset;
-    }
-  });
-  if (!block?.textContent.trim()) {
+  if (selection.empty) {
     return undefined;
   }
-  const text = editor.serializer
-    .serialize(doc.cut(offset, offset + block.nodeSize))
-    .trim();
-  return text ? excerpt("cursor", text, heading) : undefined;
+  const text = (
+    editor.serializer.serialize(doc.cut(selection.from, selection.to)).trim() ||
+    doc.textBetween(selection.from, selection.to, "\n").trim()
+  ).slice(0, maxLength);
+  if (!text) {
+    return undefined;
+  }
+  const heading = sectionHeading(doc, selection.from);
+  return heading ? { text, heading: heading.slice(0, 500) } : { text };
 }
 
-function excerpt(
-  kind: EditorContext["kind"],
-  text: string,
-  heading: string | undefined
-): EditorContext {
-  return {
-    kind,
-    text: text.slice(0, maxLength),
-    ...(heading ? { heading: heading.slice(0, 500) } : {}),
-  };
+/**
+ * Formats a passage as a Markdown quote, for feedback written below it.
+ *
+ * @param text the passage.
+ * @returns the quoted passage.
+ */
+export function toQuote(text: string) {
+  return text
+    .split("\n")
+    .map((line) => (line ? `> ${line}` : ">"))
+    .join("\n");
 }
 
 function sectionHeading(doc: Node, position: number) {
@@ -70,89 +53,41 @@ function sectionHeading(doc: Node, position: number) {
 }
 
 /**
- * Excerpts the user pinned for the agent, and requests to focus its composer,
- * per document. Kept outside the panel so the editor toolbar can pin before
- * the panel has opened.
+ * Passages to quote in the agent composer, per document. Kept outside the
+ * panel so the editor toolbar can quote before the panel has opened.
  */
 class AgentContextStore {
   /**
-   * Returns the pinned excerpts for a document.
+   * Asks the agent panel of a document to focus its composer, and to quote a passage.
    *
    * @param documentId the document.
-   * @returns the pinned excerpts, oldest first.
+   * @param quote the passage to quote, if any.
    */
-  quotes(documentId: string): EditorContext[] {
-    return this.pinned.get(documentId) ?? emptyQuotes;
+  request = action((documentId: string, quote?: string) => {
+    const quotes = this.requests.get(documentId) ?? [];
+    this.requests.set(documentId, quote ? [...quotes, quote] : quotes);
+  });
+
+  /**
+   * Returns the pending request for a document.
+   *
+   * @param documentId the document.
+   * @returns the passages to quote, or undefined if there is no request.
+   */
+  pending(documentId: string): string[] | undefined {
+    return this.requests.get(documentId);
   }
 
   /**
-   * Pins an excerpt for the next message, ignoring duplicates.
+   * Marks the request for a document as handled.
    *
    * @param documentId the document.
-   * @param quote the excerpt.
    */
-  pin = action((documentId: string, quote: EditorContext) => {
-    const quotes = this.quotes(documentId);
-    if (!quotes.some((existing) => existing.text === quote.text)) {
-      this.pinned.set(documentId, [...quotes, quote].slice(-maxQuotes));
-    }
+  take = action((documentId: string) => {
+    this.requests.delete(documentId);
   });
 
-  /**
-   * Removes one pinned excerpt.
-   *
-   * @param documentId the document.
-   * @param quote the excerpt to remove.
-   */
-  unpin = action((documentId: string, quote: EditorContext) => {
-    this.pinned.set(
-      documentId,
-      this.quotes(documentId).filter((existing) => existing !== quote)
-    );
-  });
-
-  /**
-   * Removes all pinned excerpts, after they were sent.
-   *
-   * @param documentId the document.
-   */
-  clear = action((documentId: string) => {
-    this.pinned.delete(documentId);
-  });
-
-  /**
-   * Asks the agent panel of a document to focus its composer.
-   *
-   * @param documentId the document.
-   */
-  requestFocus = action((documentId: string) => {
-    this.focusRequests.set(documentId, true);
-  });
-
-  /**
-   * Whether the composer was asked to take focus.
-   *
-   * @param documentId the document.
-   * @returns true if a focus request is pending.
-   */
-  wantsFocus(documentId: string) {
-    return this.focusRequests.get(documentId) ?? false;
-  }
-
-  /**
-   * Marks a focus request as handled.
-   *
-   * @param documentId the document.
-   */
-  consumeFocus = action((documentId: string) => {
-    this.focusRequests.delete(documentId);
-  });
-
-  private pinned = observable.map<string, EditorContext[]>();
-
-  private focusRequests = observable.map<string, boolean>();
+  private requests = observable.map<string, string[]>();
 }
-
-const emptyQuotes: EditorContext[] = [];
 
 export const agentContext = new AgentContextStore();

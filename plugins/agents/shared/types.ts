@@ -85,11 +85,9 @@ export interface AntigravityLoginState {
   error?: string;
 }
 
-/** Part of the document the user refers to, read from the editor. */
+/** Text the user has selected in the document editor. */
 export interface EditorContext {
-  /** A selected or quoted excerpt, or the block containing the cursor. */
-  kind: "selection" | "cursor";
-  /** Markdown of the excerpt or block. */
+  /** Markdown of the selection. */
   text: string;
   /** The heading of the section containing the excerpt. */
   heading?: string;

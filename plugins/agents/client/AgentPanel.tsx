@@ -7,7 +7,6 @@ import {
 } from "@assistant-ui/react";
 import { projectPiThreadMessages } from "@assistant-ui/react-pi";
 import { reaction } from "mobx";
-import { observer } from "mobx-react";
 import { CloseIcon, PlusIcon, TrashIcon } from "outline-icons";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -39,7 +38,7 @@ import {
   type EditorContext,
   type ThinkingLevel,
 } from "../shared/types";
-import { agentContext, readEditorContext } from "./editorContext";
+import { agentContext, readEditorContext, toQuote } from "./editorContext";
 import {
   buildModelSelectOptions,
   buildThinkingSelectOptions,
@@ -88,7 +87,9 @@ function Conversation({ documentId }: { documentId: string }) {
   const [error, setError] = useState<string>();
   const live = useEditorSelection();
   const [ignored, setIgnored] = useState<EditorContext>();
-  const selection = live !== ignored ? live : undefined;
+  const [quoted, setQuoted] = useState<ReadonlySet<string>>(emptySet);
+  const selection =
+    live && live !== ignored && !quoted.has(live.text) ? live : undefined;
   const [promptElement, setPromptElement] =
     useState<HTMLTextAreaElement | null>(null);
   const [preferredThinking, setPreferredThinking] =
@@ -132,24 +133,6 @@ function Conversation({ documentId }: { documentId: string }) {
       ),
     [supportedThinkingLevels, t]
   );
-
-  // The editor toolbar asks for focus after pinning a selection, possibly
-  // before the panel has opened.
-  useEffect(() => {
-    if (!promptElement) {
-      return;
-    }
-    return reaction(
-      () => agentContext.wantsFocus(documentId),
-      (wantsFocus) => {
-        if (wantsFocus) {
-          agentContext.consumeFocus(documentId);
-          promptElement.focus();
-        }
-      },
-      { fireImmediately: true }
-    );
-  }, [documentId, promptElement]);
 
   const handleThinkingChange = (value: string) => {
     if (isThinkingLevel(value)) {
@@ -199,11 +182,7 @@ function Conversation({ documentId }: { documentId: string }) {
         return;
       }
       const prompt = part.text;
-      const quotes = agentContext.quotes(documentId);
-      const context =
-        selection && !quotes.some(({ text }) => text === selection.text)
-          ? [...quotes, selection]
-          : quotes;
+      const context = selection ? [selection] : undefined;
 
       // Own cancellation here, not in effect cleanup: Activity tears down
       // effects when the user switches to comments or history.
@@ -221,7 +200,7 @@ function Conversation({ documentId }: { documentId: string }) {
               ? { thinkingLevel: activeThinkingLevel }
               : {}),
             prompt,
-            ...(context.length ? { context } : {}),
+            ...(context ? { context } : {}),
             messageCount,
           },
           controller.signal,
@@ -233,8 +212,8 @@ function Conversation({ documentId }: { documentId: string }) {
           }
         );
         setChat(result);
-        agentContext.clear(documentId);
         setIgnored(live);
+        setQuoted(emptySet);
         setChats((previous) => [
           { id: result.id, title: result.title },
           ...(previous ?? []).filter(({ id }) => id !== result.id),
@@ -251,6 +230,37 @@ function Conversation({ documentId }: { documentId: string }) {
       }
     },
   });
+
+  const quote = (texts: string[]) => {
+    const { composer } = runtime.thread;
+    const draft = composer.getState().text.trimEnd();
+    const quotes = texts.map(toQuote).join("\n\n");
+    composer.setText(`${draft ? `${draft}\n\n` : ""}${quotes}\n\n`);
+    setQuoted((previous) => new Set([...previous, ...texts]));
+  };
+
+  // The editor toolbar quotes a passage, possibly before the panel has opened.
+  useEffect(() => {
+    if (!promptElement) {
+      return;
+    }
+    return reaction(
+      () => agentContext.pending(documentId),
+      (quotes) => {
+        if (!quotes) {
+          return;
+        }
+        agentContext.take(documentId);
+        if (quotes.length) {
+          quote(quotes);
+        }
+        promptElement.focus();
+      },
+      { fireImmediately: true }
+    );
+    // `quote` only uses the runtime and state setters.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [documentId, promptElement, runtime]);
 
   const handleSelect = async (id: string) => {
     setError(undefined);
@@ -426,8 +436,12 @@ function Conversation({ documentId }: { documentId: string }) {
           <ThreadPrimitive.Messages>
             {({ message }) => (
               <Message $user={message.role === "user"} dir="auto">
-                {message.content.map((part) =>
-                  part.type === "text" ? part.text : null
+                {message.content.map((part, index) =>
+                  part.type !== "text" ? null : message.role === "user" ? (
+                    <QuotedText key={index} text={part.text} />
+                  ) : (
+                    part.text
+                  )
                 )}
               </Message>
             )}
@@ -496,16 +510,21 @@ function Conversation({ documentId }: { documentId: string }) {
             </Text>
           ) : (
             <Composer>
-              <ContextChips
-                documentId={documentId}
-                selection={selection}
-                onIgnore={() => setIgnored(live)}
-              />
+              {selection && (
+                <SelectionChip
+                  selection={selection}
+                  onQuote={() => {
+                    quote([selection.text]);
+                    promptElement?.focus();
+                  }}
+                  onIgnore={() => setIgnored(live)}
+                />
+              )}
               <Prompt
                 ref={setPromptElement}
                 aria-label={t("Message")}
                 placeholder={t("Ask about this document…")}
-                maxLength={8000}
+                maxLength={20_000}
                 maxRows={6}
                 autoFocus={false}
                 cancelOnEscape={false}
@@ -581,7 +600,7 @@ function Conversation({ documentId }: { documentId: string }) {
 }
 
 /**
- * Follows the selection or cursor in the document editor. While focus is
+ * Follows the text selected in the document editor. While focus is
  * elsewhere, such as in the composer, the last context is kept.
  *
  * @returns the current editor context.
@@ -598,9 +617,7 @@ function useEditorSelection() {
       }
       const next = readEditorContext(editor);
       setContext((previous) =>
-        previous?.kind === next?.kind &&
-        previous?.text === next?.text &&
-        previous?.heading === next?.heading
+        previous?.text === next?.text && previous?.heading === next?.heading
           ? previous
           : next
       );
@@ -617,88 +634,92 @@ function useEditorSelection() {
   return context;
 }
 
-interface ContextChipsProps {
-  documentId: string;
-  /** The live editor selection or cursor, unless ignored. */
-  selection?: EditorContext;
+const emptySet: ReadonlySet<string> = new Set();
+
+interface SelectionChipProps {
+  /** The text selected in the editor. */
+  selection: EditorContext;
+  onQuote: () => void;
   onIgnore: () => void;
 }
 
-/** Shows the excerpts that are sent with the next message. */
-const ContextChips = observer(function ContextChips({
-  documentId,
-  selection,
-  onIgnore,
-}: ContextChipsProps) {
+/** Shows the selection that is sent with the next message. */
+function SelectionChip({ selection, onQuote, onIgnore }: SelectionChipProps) {
   const { t } = useTranslation();
-  const quotes = agentContext.quotes(documentId);
-  const current =
-    selection && !quotes.some(({ text }) => text === selection.text)
-      ? selection
-      : undefined;
-
-  if (!quotes.length && !current) {
-    return null;
-  }
+  const text = preview(selection.text);
 
   return (
-    <Chips gap={4} wrap>
-      {quotes.map((quote) => (
-        <Chip key={quote.text} align="center" gap={2}>
-          <ChipText>“{preview(quote.text)}”</ChipText>
-          <ChipButton
-            type="button"
-            aria-label={t("Remove “{{text}}”", { text: preview(quote.text) })}
-            onClick={() => agentContext.unpin(documentId, quote)}
-          >
-            <CloseIcon size={16} />
-          </ChipButton>
-        </Chip>
-      ))}
-      {current && (
-        <Chip align="center" gap={2} $live>
-          <ChipText>
-            {current.kind === "selection" ? t("Selection") : t("Cursor")}
-            {" · "}
-            {current.kind === "cursor" && current.heading
-              ? current.heading
-              : preview(current.text)}
-          </ChipText>
-          <ChipButton
-            type="button"
-            aria-label={t("Ignore “{{text}}”", {
-              text: preview(current.text),
-            })}
-            onClick={onIgnore}
-          >
-            <CloseIcon size={16} />
-          </ChipButton>
-        </Chip>
-      )}
-    </Chips>
+    <Chip align="center" gap={4}>
+      <ChipText>
+        {t("Selection")} · {text}
+      </ChipText>
+      <ChipButton
+        type="button"
+        aria-label={t("Quote “{{text}}”", { text })}
+        onClick={onQuote}
+      >
+        {t("Quote")}
+      </ChipButton>
+      <ChipButton
+        type="button"
+        aria-label={t("Ignore “{{text}}”", { text })}
+        onClick={onIgnore}
+      >
+        <CloseIcon size={16} />
+      </ChipButton>
+    </Chip>
   );
-});
+}
+
+/** Shows a message, with lines quoting the document set apart. */
+function QuotedText({ text }: { text: string }) {
+  const blocks: { quote: boolean; lines: string[] }[] = [];
+  for (const line of text.split("\n")) {
+    const quote = /^>( |$)/.test(line);
+    const last = blocks[blocks.length - 1];
+    const value = quote ? line.replace(/^> ?/, "") : line;
+    if (last?.quote === quote) {
+      last.lines.push(value);
+    } else {
+      blocks.push({ quote, lines: [value] });
+    }
+  }
+  return (
+    <>
+      {blocks.map(({ quote, lines }, index) =>
+        quote ? (
+          <Quote key={index}>{lines.join("\n")}</Quote>
+        ) : (
+          lines.join("\n").trim()
+        )
+      )}
+    </>
+  );
+}
 
 function preview(text: string) {
   const line = text.replace(/\s+/g, " ").trim();
   return line.length > 40 ? `${line.slice(0, 40)}…` : line;
 }
 
-const Chips = styled(Flex)`
-  margin-bottom: 6px;
-`;
-
-const Chip = styled(Flex)<{ $live?: boolean }>`
+const Chip = styled(Flex)`
   max-width: 100%;
   min-width: 0;
-  padding: 0 2px 0 8px;
+  width: fit-content;
+  margin-bottom: 6px;
+  padding: 0 4px 0 8px;
+  border: 1px dashed ${s("divider")};
   border-radius: 6px;
   font-size: 12px;
   line-height: 22px;
   color: ${s("textSecondary")};
-  background: ${(props) =>
-    props.$live ? "transparent" : props.theme.backgroundSecondary};
-  border: 1px ${(props) => (props.$live ? "dashed" : "solid")} ${s("divider")};
+`;
+
+const Quote = styled.blockquote`
+  margin: 0 0 4px;
+  padding-inline-start: 8px;
+  border-inline-start: 2px solid ${s("divider")};
+  color: ${s("textSecondary")};
 `;
 
 const ChipText = styled.span`
@@ -714,7 +735,13 @@ const ChipButton = styled.button`
   border: 0;
   background: none;
   color: inherit;
+  font: inherit;
+  font-weight: 500;
   cursor: var(--pointer);
+
+  &:hover {
+    color: ${s("text")};
+  }
 `;
 
 const Panel = styled(Flex)`

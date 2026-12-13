@@ -30,11 +30,7 @@ PluginManager.add([
         if (!documentId) {
           return;
         }
-        const context = readEditorContext(editor);
-        if (context?.kind === "selection") {
-          agentContext.pin(documentId, context);
-        }
-        agentContext.requestFocus(documentId);
+        agentContext.request(documentId, readEditorContext(editor)?.text);
         stores.ui.setRightSidebar(`plugin:${config.id}`, getFocusedSplitPane());
       },
     },

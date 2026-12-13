@@ -745,7 +745,7 @@ router.post(
         : await AgentChat.create({
             userId: user.id,
             documentId: document.id,
-            title: prompt.slice(0, 80),
+            title: chatTitle(prompt),
             content,
           });
       return chat.present();
@@ -780,6 +780,20 @@ class ModelChangedError extends Error {
     super("Your model has changed. Reopen the panel before sending.");
     this.name = "ModelChangedError";
   }
+}
+
+/**
+ * Titles a chat with the first line the user wrote, skipping quoted passages.
+ *
+ * @param prompt the first message.
+ * @returns the chat title.
+ */
+function chatTitle(prompt: string) {
+  const line = prompt
+    .split("\n")
+    .map((value) => value.trim())
+    .find((value) => value && !value.startsWith(">"));
+  return (line ?? prompt.replace(/^>\s?/gm, "").trim()).slice(0, 80);
 }
 
 async function readDocument(user: User, id: string) {

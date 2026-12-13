@@ -271,7 +271,7 @@ describe("Private document chats", () => {
     expect(document.text).toContain("Violets are blue.");
   });
 
-  it("forwards the selection and cursor context to the agent", async () => {
+  it("forwards the selection to the agent and titles chats from feedback, not quotes", async () => {
     const user = await buildUser();
     const document = await buildDocument({
       userId: user.id,
@@ -285,22 +285,20 @@ describe("Private document chats", () => {
         onText("Ok");
         return { message: assistantMessage(input, "Ok") };
       });
-    const context = [
-      { kind: "selection", text: "Second paragraph." },
-      { kind: "cursor", text: "First paragraph.", heading: "Intro" },
-    ];
+    const context = [{ text: "Second paragraph.", heading: "Intro" }];
     const response = await server.post("/api/agents.send", user, {
       body: {
         documentId: document.id,
         provider: credentials.provider,
         model: credentials.model,
-        prompt: "Shorten this",
+        prompt: "> First paragraph.\n\nShorten this",
         messageCount: 0,
         context,
       },
     });
-    await response.text();
+    const lines = (await response.text()).trim().split("\n");
     expect(run.mock.calls[0][0].context).toEqual(context);
+    expect(JSON.parse(lines[lines.length - 1]).chat.title).toBe("Shorten this");
   });
 
   it("undoes the agent’s last edit and refuses once the document changed", async () => {

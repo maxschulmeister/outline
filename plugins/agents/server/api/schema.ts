@@ -19,7 +19,6 @@ export const apply = BaseSchema.extend({
 export const undo = apply;
 
 const editorContext = z.strictObject({
-  kind: z.enum(["selection", "cursor"]),
   text: z.string().min(1).max(20_000),
   heading: z.string().max(500).optional(),
 });
@@ -72,8 +71,8 @@ export const send = BaseSchema.extend({
     provider: providerId,
     model: z.string().trim().min(1).max(160),
     thinkingLevel: z.enum(THINKING_LEVELS).optional(),
-    prompt: z.string().trim().min(1).max(8000),
-    context: z.array(editorContext).max(6).optional(),
+    prompt: z.string().trim().min(1).max(20_000),
+    context: z.array(editorContext).max(1).optional(),
     messageCount,
   }),
 });

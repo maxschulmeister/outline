@@ -106,17 +106,13 @@ function CaptureDocumentContext() {
 }
 
 describe("readEditorContext", () => {
-  it("reads the selection with its section, or the block at the cursor", () => {
+  it("reads the selection with its section, and nothing for a cursor", () => {
     expect(
       readEditorContext(fakeEditor(stateWith("Second paragraph.")).editor)
-    ).toEqual({
-      kind: "selection",
-      text: "Second paragraph.",
-      heading: "Intro",
-    });
+    ).toEqual({ text: "Second paragraph.", heading: "Intro" });
     expect(
       readEditorContext(fakeEditor(stateWith("First", true)).editor)
-    ).toEqual({ kind: "cursor", text: "First paragraph.", heading: "Intro" });
+    ).toBeUndefined();
     expect(
       readEditorContext(fakeEditor(createEditorState(parser.parse(""))).editor)
     ).toBeUndefined();
@@ -407,7 +403,9 @@ describe("Agents", () => {
       });
   };
 
-  it("pins selections from the toolbar, sends them with the prompt and clears them", async () => {
+  const value = () => container.querySelector("textarea")?.value ?? "";
+
+  it("quotes selections from the toolbar into the message, so each can get feedback", async () => {
     const bodies = sendBodies();
     await render();
     const action = PluginManager.getHooks(Hook.SelectionAction).find(
@@ -416,22 +414,24 @@ describe("Agents", () => {
     assert(action);
     await act(async () => {
       action.value.onSelect(fakeEditor(stateWith("First paragraph.")).editor);
-      action.value.onSelect(fakeEditor(stateWith("Second paragraph.")).editor);
     });
     expect(stores.ui.getRightSidebar("primary")).toBe("plugin:agents");
     expect(document.activeElement).toBe(container.querySelector("textarea"));
-    expect(container.textContent).toContain("First paragraph.");
-    await click("Remove “First paragraph.”");
-    expect(container.textContent).not.toContain("First paragraph.");
-    type("Shorten this");
+    expect(value()).toBe("> First paragraph.\n\n");
+    type(`${value()}Too long.`);
+    await act(async () => {
+      action.value.onSelect(fakeEditor(stateWith("Second paragraph.")).editor);
+    });
+    type(`${value()}Typo here.`);
     await click("Send");
-    expect(bodies()[0].context).toEqual([
-      { kind: "selection", text: "Second paragraph.", heading: "Intro" },
-    ]);
-    expect(container.textContent).not.toContain("Second paragraph.");
+    expect(bodies()[0]).toMatchObject({
+      prompt:
+        "> First paragraph.\n\nToo long.\n\n> Second paragraph.\n\nTypo here.",
+    });
+    expect(bodies()[0].context).toBeUndefined();
   });
 
-  it("follows the editor selection, keeps it while typing in the chat, and can ignore it", async () => {
+  it("follows the editor selection, quotes it in one click, and can ignore it", async () => {
     const bodies = sendBodies();
     const { editor, update } = fakeEditor(stateWith("First paragraph."));
     await render();
@@ -439,39 +439,58 @@ describe("Agents", () => {
       documentContext?.setEditor(editor);
       document.dispatchEvent(new Event("selectionchange"));
     });
-    expect(container.textContent).toContain("First paragraph.");
+    expect(container.textContent).toContain("Selection · First paragraph.");
+    await click("Quote “First paragraph.”");
+    expect(value()).toBe("> First paragraph.\n\n");
+    expect(container.textContent).not.toContain("Selection ·");
 
     // Focus moved to the composer, and the editor reset its selection.
     await act(async () => {
-      update(stateWith("Second paragraph.", true), false);
-      document.dispatchEvent(new Event("selectionchange"));
-    });
-    expect(container.textContent).toContain("First paragraph.");
-    type("Rewrite this");
-    await click("Send");
-    expect(bodies()[0].context).toEqual([
-      { kind: "selection", text: "First paragraph.", heading: "Intro" },
-    ]);
-
-    await act(async () => {
       update(stateWith("Second paragraph."), true);
       document.dispatchEvent(new Event("selectionchange"));
+      update(stateWith("First", true), false);
+      document.dispatchEvent(new Event("selectionchange"));
     });
-    await click("Ignore “Second paragraph.”");
+    expect(container.textContent).toContain("Selection · Second paragraph.");
+    type(`${value()}Rewrite this`);
+    await click("Send");
+    expect(bodies()[0].context).toEqual([
+      { text: "Second paragraph.", heading: "Intro" },
+    ]);
+    expect(container.textContent).not.toContain("Selection ·");
+
+    await act(async () => {
+      update(stateWith("First paragraph."), true);
+      document.dispatchEvent(new Event("selectionchange"));
+    });
+    await click("Ignore “First paragraph.”");
     type("Hello");
     await click("Send");
     expect(bodies()[1].context).toBeUndefined();
   });
 
-  it("undoes the agent’s last edit", async () => {
+  it("shows quotes in messages and undoes the agent’s last edit", async () => {
+    const quotedChat = {
+      ...chat,
+      patch: undefined,
+      canUndo: true,
+      messages: [
+        {
+          role: "user",
+          content: "> Quoted passage.\n\nFeedback",
+          timestamp: 1,
+        },
+        chat.messages[1],
+      ],
+    };
     vi.mocked(client.post).mockImplementation(async (path) => {
       switch (path) {
         case "/agents.list":
           return { data: [{ id: chat.id, title: chat.title }] };
         case "/agents.info":
-          return { data: { ...chat, patch: undefined, canUndo: true } };
+          return { data: quotedChat };
         case "/agents.undo":
-          return { data: { ...chat, patch: undefined, canUndo: false } };
+          return { data: { ...quotedChat, canUndo: false } };
         default:
           return { data: settings };
       }
@@ -483,6 +502,10 @@ describe("Agents", () => {
       select.value = chat.id;
       select.dispatchEvent(new Event("change", { bubbles: true }));
     });
+    expect(container.querySelector("blockquote")?.textContent).toBe(
+      "Quoted passage."
+    );
+    expect(container.textContent).toContain("Feedback");
     await click("Undo");
     expect(client.post).toHaveBeenCalledWith("/agents.undo", {
       id: chat.id,

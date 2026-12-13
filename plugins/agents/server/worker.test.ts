@@ -114,17 +114,14 @@ it("exposes edit_document and applies validated edits directly via onEdit", asyn
   expect(JSON.stringify(result)).not.toContain(input.apiKey);
 });
 
-it("tells the model which selection and cursor position the user refers to", async () => {
+it("tells the model which text the user selected", async () => {
   const { faux, stream } = stubProvider();
   faux.setResponses([fauxAssistantMessage("Ok")]);
   await runSession(
     {
       ...input,
       prompt: "Shorten this",
-      context: [
-        { kind: "selection", text: "Another paragraph." },
-        { kind: "cursor", text: "An old paragraph.", heading: "Intro" },
-      ],
+      context: [{ text: "Another paragraph.", heading: "Intro" }],
     },
     vi.fn()
   );
@@ -137,7 +134,6 @@ it("tells the model which selection and cursor position the user refers to", asy
     )
   );
   expect(reference).toContain("Another paragraph.");
-  expect(reference).toContain("Cursor");
   expect(reference).toContain("Intro");
   expect(messages.at(-1)).toMatchObject({
     role: "user",
