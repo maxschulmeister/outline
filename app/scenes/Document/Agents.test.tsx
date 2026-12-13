@@ -8,7 +8,14 @@ import { light } from "@shared/styles/theme";
 import { createEditorState, parser, serializer } from "@shared/test/editor";
 import { AgentPanel } from "plugins/agents/client/AgentPanel";
 import "plugins/agents/client";
-import { readEditorContext } from "plugins/agents/client/editorContext";
+import { readSelection } from "plugins/agents/client/editorContext";
+import {
+  $createParagraphNode,
+  $createTextNode,
+  $getRoot,
+  type LexicalEditor,
+} from "lexical";
+import { selectionsForModel } from "plugins/agents/shared/selectionBadges";
 import {
   DocumentContextProvider,
   useDocumentContext,
@@ -105,24 +112,39 @@ function CaptureDocumentContext() {
   return null;
 }
 
-describe("readEditorContext", () => {
-  it("reads the selection with its section, and nothing for a cursor", () => {
+describe("readSelection", () => {
+  it("reads the selected Markdown, and nothing for a cursor", () => {
     expect(
-      readEditorContext(fakeEditor(stateWith("Second paragraph.")).editor)
-    ).toEqual({ text: "Second paragraph.", heading: "Intro" });
+      readSelection(fakeEditor(stateWith("Second paragraph.")).editor)
+    ).toBe("Second paragraph.");
     expect(
-      readEditorContext(fakeEditor(stateWith("First", true)).editor)
-    ).toBeUndefined();
-    expect(
-      readEditorContext(fakeEditor(createEditorState(parser.parse(""))).editor)
+      readSelection(fakeEditor(stateWith("First", true)).editor)
     ).toBeUndefined();
   });
 });
+
+/** The Lexical editor of the agent composer. */
+function composerEditor(container: HTMLElement): LexicalEditor {
+  const root = container.querySelector('[contenteditable="true"]');
+  const editor: unknown = root && Reflect.get(root, "__lexicalEditor");
+  assert(editor && typeof editor === "object" && "update" in editor);
+  return editor as LexicalEditor;
+}
 
 describe("Agents", () => {
   const doc = stores.documents.add({ id: "doc" });
   let root: Root;
   let container: HTMLDivElement;
+
+  beforeAll(() => {
+    // jsdom does not lay out text, which Lexical measures to scroll to the caret.
+    if (!("getBoundingClientRect" in Range.prototype)) {
+      Object.assign(Range.prototype, {
+        getBoundingClientRect: () => new DOMRect(),
+        getClientRects: () => [],
+      });
+    }
+  });
 
   beforeEach(() => {
     vi.spyOn(stores.integrations.fetchAll, "ifNeeded").mockResolvedValue(
@@ -209,15 +231,41 @@ describe("Agents", () => {
       button.click();
     });
 
+  /** Replaces the message with a text. */
   const type = (value: string) =>
     act(() => {
-      const input = container.querySelector("textarea");
-      Object.getOwnPropertyDescriptor(
-        HTMLTextAreaElement.prototype,
-        "value"
-      )?.set?.call(input, value);
-      input?.dispatchEvent(new Event("input", { bubbles: true }));
+      composerEditor(container).update(
+        () => {
+          const paragraph = $createParagraphNode();
+          paragraph.append($createTextNode(value));
+          $getRoot().clear().append(paragraph);
+          paragraph.selectEnd();
+        },
+        { discrete: true }
+      );
     });
+
+  /** Types at the end of the message. */
+  const append = (value: string) =>
+    act(() => {
+      composerEditor(container).update(
+        () => {
+          $getRoot().selectEnd().insertText(value);
+        },
+        { discrete: true }
+      );
+    });
+
+  /** The plain text of the message. */
+  const draft = () =>
+    composerEditor(container)
+      .getEditorState()
+      .read(() => $getRoot().getTextContent());
+
+  const badges = () =>
+    [...container.querySelectorAll(".selection-badge")].map(
+      (badge) => badge.textContent
+    );
 
   it("keeps drafts and running replies across panel switches and requires explicit approval of the exact edit", async () => {
     document.cookie = "csrfToken=token";
@@ -235,7 +283,7 @@ describe("Agents", () => {
     type("Edit");
     await render("hidden");
     await render();
-    expect(container.querySelector("textarea")?.value).toBe("Edit");
+    expect(draft()).toBe("Edit");
     await click("Send");
     expect(fetch).toHaveBeenCalledWith(
       "/api/agents.send",
@@ -271,7 +319,7 @@ describe("Agents", () => {
       await writer.close();
     });
     await render();
-    expect(container.querySelector("textarea")?.value).toBe("Next question");
+    expect(draft()).toBe("Next question");
     expect(container.textContent).toContain("![image]");
     expect(container.querySelector("img")).toBeNull();
     expect(container.textContent).toContain(chat.patch.findText);
@@ -320,7 +368,7 @@ describe("Agents", () => {
       ([url]) => url === "/api/agents.send"
     );
     expect(sendCall?.[1]?.signal?.aborted).toBe(true);
-    expect(container.querySelector("textarea")?.value).toBe("Question");
+    expect(draft()).toBe("Question");
     await click("Send");
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(
       "Provider failed"
@@ -383,7 +431,7 @@ describe("Agents", () => {
     await click("Delete");
     expect(client.post).toHaveBeenCalledWith("/agents.delete", { id: chat.id });
     expect(container.textContent).not.toContain(chat.patch.findText);
-    expect(container.querySelector("textarea")?.value).toBe("");
+    expect(draft()).toBe("");
   });
 
   const sendBodies = () => {
@@ -403,9 +451,7 @@ describe("Agents", () => {
       });
   };
 
-  const value = () => container.querySelector("textarea")?.value ?? "";
-
-  it("quotes selections from the toolbar into the message, so each can get feedback", async () => {
+  it("adds the same badge from the toolbar, and a long selection as quote lines", async () => {
     const bodies = sendBodies();
     await render();
     const action = PluginManager.getHooks(Hook.SelectionAction).find(
@@ -416,57 +462,62 @@ describe("Agents", () => {
       action.value.onSelect(fakeEditor(stateWith("First paragraph.")).editor);
     });
     expect(stores.ui.getRightSidebar("primary")).toBe("plugin:agents");
-    expect(document.activeElement).toBe(container.querySelector("textarea"));
-    expect(value()).toBe("> First paragraph.\n\n");
-    type(`${value()}Too long.`);
+    expect(badges()).toEqual(["First paragraph."]);
+    append("Too long.");
+    const long = "Long ".repeat(200).trim();
     await act(async () => {
-      action.value.onSelect(fakeEditor(stateWith("Second paragraph.")).editor);
+      action.value.onSelect({
+        props: { id: "doc" },
+        view: { state: stateWith("Second paragraph.") },
+        serializer: { serialize: () => long },
+      } as unknown as Editor);
     });
-    type(`${value()}Typo here.`);
+    append("Shorten it.");
     await click("Send");
-    expect(bodies()[0]).toMatchObject({
-      prompt:
-        "> First paragraph.\n\nToo long.\n\n> Second paragraph.\n\nTypo here.",
-    });
-    expect(bodies()[0].context).toBeUndefined();
+    expect(selectionsForModel(bodies()[0].prompt)).toBe(
+      `> First paragraph.\n\nToo long.\n> ${long}\n\nShorten it.`
+    );
   });
 
-  it("follows the editor selection, quotes it in one click, and can ignore it", async () => {
+  it("follows the editor selection with a badge at the caret, as in FigPal", async () => {
     const bodies = sendBodies();
     const { editor, update } = fakeEditor(stateWith("First paragraph."));
     await render();
+    // Selecting in the document moves the DOM selection out of the composer.
+    const page = container.appendChild(document.createElement("p"));
+    page.textContent = markdown;
+    const select = (state: EditorState, focused = true) =>
+      act(async () => {
+        update(state, focused);
+        window.getSelection()?.selectAllChildren(page);
+        document.dispatchEvent(new Event("selectionchange"));
+      });
     await act(async () => {
       documentContext?.setEditor(editor);
       document.dispatchEvent(new Event("selectionchange"));
     });
-    expect(container.textContent).toContain("Selection · First paragraph.");
-    await click("Quote “First paragraph.”");
-    expect(value()).toBe("> First paragraph.\n\n");
-    expect(container.textContent).not.toContain("Selection ·");
+    expect(badges()).toEqual(["First paragraph."]);
 
-    // Focus moved to the composer, and the editor reset its selection.
-    await act(async () => {
-      update(stateWith("Second paragraph."), true);
-      document.dispatchEvent(new Event("selectionchange"));
-      update(stateWith("First", true), false);
-      document.dispatchEvent(new Event("selectionchange"));
-    });
-    expect(container.textContent).toContain("Selection · Second paragraph.");
-    type(`${value()}Rewrite this`);
-    await click("Send");
-    expect(bodies()[0].context).toEqual([
-      { text: "Second paragraph.", heading: "Intro" },
-    ]);
-    expect(container.textContent).not.toContain("Selection ·");
+    // Until the user types, the next selection replaces the badge.
+    await select(stateWith("Second paragraph."));
+    expect(badges()).toEqual(["Second paragraph."]);
+    append("Too long.");
+    await select(stateWith("First paragraph."));
+    expect(badges()).toEqual(["Second paragraph.", "First paragraph."]);
 
-    await act(async () => {
-      update(stateWith("First paragraph."), true);
-      document.dispatchEvent(new Event("selectionchange"));
-    });
-    await click("Ignore “First paragraph.”");
-    type("Hello");
+    // A cursor removes the badge it would replace, and the composer's own
+    // focus leaves the badges alone.
+    await select(stateWith("First", true));
+    expect(badges()).toEqual(["Second paragraph."]);
+    await select(stateWith("First paragraph."), false);
+    expect(badges()).toEqual(["Second paragraph."]);
+
+    await select(stateWith("First paragraph."));
+    append("Typo");
     await click("Send");
-    expect(bodies()[1].context).toBeUndefined();
+    expect(selectionsForModel(bodies()[0].prompt)).toBe(
+      "> Second paragraph.\n\nToo long.\n> First paragraph.\n\nTypo"
+    );
   });
 
   it("shows quotes in messages and undoes the agent’s last edit", async () => {
@@ -477,7 +528,9 @@ describe("Agents", () => {
       messages: [
         {
           role: "user",
-          content: "> Quoted passage.\n\nFeedback",
+          content: `:selection{label="Quoted passage." name=${JSON.stringify(
+            JSON.stringify({ quote: "Quoted passage." })
+          )}} Feedback`,
           timestamp: 1,
         },
         chat.messages[1],
@@ -502,9 +555,9 @@ describe("Agents", () => {
       select.value = chat.id;
       select.dispatchEvent(new Event("change", { bubbles: true }));
     });
-    expect(container.querySelector("blockquote")?.textContent).toBe(
-      "Quoted passage."
-    );
+    expect(
+      container.querySelector('[title="Quoted passage."]')?.textContent
+    ).toBe("Quoted passage.");
     expect(container.textContent).toContain("Feedback");
     await click("Undo");
     expect(client.post).toHaveBeenCalledWith("/agents.undo", {

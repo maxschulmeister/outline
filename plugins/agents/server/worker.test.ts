@@ -114,30 +114,32 @@ it("exposes edit_document and applies validated edits directly via onEdit", asyn
   expect(JSON.stringify(result)).not.toContain(input.apiKey);
 });
 
-it("tells the model which text the user selected", async () => {
+it("gives the model selection badges as quotes", async () => {
   const { faux, stream } = stubProvider();
   faux.setResponses([fauxAssistantMessage("Ok")]);
+  const badge = (text: string) =>
+    `:selection{label=${JSON.stringify(text)} name=${JSON.stringify(
+      JSON.stringify({ quote: text })
+    )}}`;
   await runSession(
     {
       ...input,
-      prompt: "Shorten this",
-      context: [{ text: "Another paragraph.", heading: "Intro" }],
+      history: [
+        { role: "user", content: `${badge("Earlier")} too long`, timestamp: 1 },
+      ],
+      prompt: `${badge("An old paragraph.")} Too long. ${badge("Two\nlines")} Typo`,
     },
     vi.fn()
   );
   const { messages } = stream.mock.calls[0][1];
-  const reference = JSON.stringify(
-    messages.find(
-      (message) =>
-        message.role === "user" &&
-        JSON.stringify(message).includes("Selected text")
-    )
+  expect(JSON.stringify(messages)).toContain(
+    JSON.stringify("> Earlier\n\ntoo long").slice(1, -1)
   );
-  expect(reference).toContain("Another paragraph.");
-  expect(reference).toContain("Intro");
   expect(messages.at(-1)).toMatchObject({
     role: "user",
-    content: [fauxText("Shorten this")],
+    content: [
+      fauxText("> An old paragraph.\n\nToo long.\n> Two\n> lines\n\nTypo"),
+    ],
   });
 });
 

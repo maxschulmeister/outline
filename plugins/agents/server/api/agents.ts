@@ -50,6 +50,7 @@ import type { Context } from "@server/types";
 import { AuthenticationType } from "@server/types";
 import { RateLimiterStrategy } from "@server/utils/RateLimiter";
 import { AgentChat, type ChatContent } from "../AgentChat";
+import { selectionLabels } from "../../shared/selectionBadges";
 import {
   readDocumentContent,
   readRevision,
@@ -603,7 +604,7 @@ router.post(
   validate(schema.send),
   async (ctx: Context<z.infer<typeof schema.send>>) => {
     const { user } = ctx.auth;
-    const { id, documentId, prompt, messageCount, thinkingLevel, context } =
+    const { id, documentId, prompt, messageCount, thinkingLevel } =
       ctx.input.body;
     const document = await readDocument(user, documentId);
     const connection = await AgentCredential.findOne({
@@ -714,7 +715,6 @@ router.post(
           history: messages.slice(-12),
           prompt,
           editable,
-          ...(context?.length ? { context } : {}),
           ...(thinkingLevel ? { thinkingLevel } : {}),
           ...(extensions.length
             ? { agentDir: getLocalAgentDir(user.id), extensions }
@@ -789,11 +789,14 @@ class ModelChangedError extends Error {
  * @returns the chat title.
  */
 function chatTitle(prompt: string) {
-  const line = prompt
+  const line = selectionLabels(prompt)
     .split("\n")
     .map((value) => value.trim())
     .find((value) => value && !value.startsWith(">"));
-  return (line ?? prompt.replace(/^>\s?/gm, "").trim()).slice(0, 80);
+  return (line ?? selectionLabels(prompt).replace(/^>\s?/gm, "").trim()).slice(
+    0,
+    80
+  );
 }
 
 async function readDocument(user: User, id: string) {

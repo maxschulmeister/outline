@@ -5,7 +5,7 @@ import stores from "~/stores";
 import { Hook, PluginManager } from "~/utils/PluginManager";
 import { getFocusedSplitPane } from "~/utils/splitView";
 import config from "../plugin.json";
-import { agentContext, readEditorContext } from "./editorContext";
+import { agentContext, readSelection } from "./editorContext";
 
 PluginManager.add([
   {
@@ -30,7 +30,7 @@ PluginManager.add([
         if (!documentId) {
           return;
         }
-        agentContext.request(documentId, readEditorContext(editor)?.text);
+        agentContext.request(documentId, readSelection(editor));
         stores.ui.setRightSidebar(`plugin:${config.id}`, getFocusedSplitPane());
       },
     },

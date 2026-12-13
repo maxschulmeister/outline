@@ -85,14 +85,6 @@ export interface AntigravityLoginState {
   error?: string;
 }
 
-/** Text the user has selected in the document editor. */
-export interface EditorContext {
-  /** Markdown of the selection. */
-  text: string;
-  /** The heading of the section containing the excerpt. */
-  heading?: string;
-}
-
 export interface AgentInput {
   provider: PiProvider;
   model: string;
@@ -102,7 +94,6 @@ export interface AgentInput {
   prompt: string;
   editable: boolean;
   thinkingLevel?: ThinkingLevel;
-  context?: EditorContext[];
   agentDir?: string;
   extensions?: string[];
 }

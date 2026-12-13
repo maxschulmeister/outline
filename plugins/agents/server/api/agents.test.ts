@@ -271,7 +271,7 @@ describe("Private document chats", () => {
     expect(document.text).toContain("Violets are blue.");
   });
 
-  it("forwards the selection to the agent and titles chats from feedback, not quotes", async () => {
+  it("keeps selection badges in the message and titles chats from their labels", async () => {
     const user = await buildUser();
     const document = await buildDocument({
       userId: user.id,
@@ -285,20 +285,21 @@ describe("Private document chats", () => {
         onText("Ok");
         return { message: assistantMessage(input, "Ok") };
       });
-    const context = [{ text: "Second paragraph.", heading: "Intro" }];
+    const prompt = `${badge("First paragraph.")} Shorten this`;
     const response = await server.post("/api/agents.send", user, {
       body: {
         documentId: document.id,
         provider: credentials.provider,
         model: credentials.model,
-        prompt: "> First paragraph.\n\nShorten this",
+        prompt,
         messageCount: 0,
-        context,
       },
     });
     const lines = (await response.text()).trim().split("\n");
-    expect(run.mock.calls[0][0].context).toEqual(context);
-    expect(JSON.parse(lines[lines.length - 1]).chat.title).toBe("Shorten this");
+    expect(run.mock.calls[0][0].prompt).toBe(prompt);
+    const { chat } = JSON.parse(lines[lines.length - 1]);
+    expect(chat.title).toBe("“First paragraph.” Shorten this");
+    expect(chat.messages[0].content).toBe(prompt);
   });
 
   it("undoes the agent’s last edit and refuses once the document changed", async () => {
@@ -364,6 +365,12 @@ describe("Private document chats", () => {
     expect(document.text).toContain("Second line.");
   });
 });
+
+function badge(text: string) {
+  return `:selection{label=${JSON.stringify(text)} name=${JSON.stringify(
+    JSON.stringify({ quote: text })
+  )}}`;
+}
 
 function assistantMessage(
   input: { model: string; provider: string },
