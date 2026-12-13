@@ -1,3 +1,4 @@
+import type { Option } from "~/components/InputSelect";
 import {
   models,
   providerLabel,
@@ -126,6 +127,32 @@ export function decodeModelSelection(
     return undefined;
   }
   return { provider, model };
+}
+
+/**
+ * Converts grouped provider models into InputSelect options with headings and separators.
+ *
+ * @param groups connected provider model groups.
+ * @returns flat InputSelect option entries.
+ */
+export function buildModelSelectOptions(
+  groups: ProviderModelGroup[]
+): Option[] {
+  const options: Option[] = [];
+  groups.forEach((group, index) => {
+    if (index > 0) {
+      options.push({ type: "separator" });
+    }
+    options.push({ type: "heading", label: group.label });
+    for (const choice of group.models) {
+      options.push({
+        type: "item",
+        value: encodeModelSelection(group.provider, choice.value),
+        label: choice.label,
+      });
+    }
+  });
+  return options;
 }
 
 const providerSlugPattern = /^[a-z0-9-]+$/;

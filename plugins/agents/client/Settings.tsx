@@ -23,6 +23,7 @@ import {
   type Provider,
 } from "../shared/types";
 import {
+  buildModelSelectOptions,
   decodeModelSelection,
   encodeModelSelection,
   getApiKeyProviders,
@@ -105,23 +106,10 @@ export function Settings() {
     [settings]
   );
 
-  const modelOptions = useMemo<Option[]>(() => {
-    const options: Option[] = [];
-    modelGroups.forEach((group, index) => {
-      if (index > 0) {
-        options.push({ type: "separator" });
-      }
-      options.push({ type: "heading", label: group.label });
-      for (const choice of group.models) {
-        options.push({
-          type: "item",
-          value: encodeModelSelection(group.provider, choice.value),
-          label: choice.label,
-        });
-      }
-    });
-    return options;
-  }, [modelGroups]);
+  const modelOptions = useMemo<Option[]>(
+    () => buildModelSelectOptions(modelGroups),
+    [modelGroups]
+  );
 
   const activeModelValue =
     settings?.provider && settings.model
@@ -267,7 +255,6 @@ export function Settings() {
     setSaving(true);
     setSaveError(undefined);
     try {
-      let latest: AgentSettings | undefined;
       for (const file of files) {
         const formData = new FormData();
         formData.append("file", file);
@@ -275,10 +262,9 @@ export function Settings() {
           "/agents.extensions.upload",
           formData
         );
-        latest = data;
+        setSettings(data);
       }
-      if (latest) {
-        setSettings(latest);
+      if (files.length > 0) {
         toast.success(t("Extension uploaded"));
       }
       return true;

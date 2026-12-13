@@ -2,6 +2,8 @@
 import { buildApiKey, buildDocument, buildUser } from "@server/test/factories";
 import { getTestServer } from "@server/test/support";
 import * as runner from "../runner";
+import { AgentChat } from "../AgentChat";
+import { AgentCredential } from "../AgentCredential";
 import type { Chat } from "../../shared/types";
 
 const server = getTestServer();
@@ -35,6 +37,44 @@ describe("Private document chats", () => {
     });
     expect(response.status).toBe(400);
     expect((await response.json()).message).toContain("model has changed");
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("aborts streaming if the active model changes before the exclusive lock runs", async () => {
+    const user = await buildUser();
+    const document = await buildDocument({
+      userId: user.id,
+      teamId: user.teamId,
+    });
+    await server.post("/api/agents.configure", user, { body: credentials });
+
+    const originalExclusive = AgentChat.exclusive.bind(AgentChat);
+    vi.spyOn(AgentChat, "exclusive").mockImplementationOnce(async (u, fn) => {
+      await AgentCredential.select(user.id, {
+        provider: "openai",
+        model: "gpt-5.4",
+      });
+      return originalExclusive(u, fn);
+    });
+
+    const run = vi
+      .spyOn(runner, "runAgent")
+      .mockRejectedValue(new Error("No request expected"));
+
+    const response = await server.post("/api/agents.send", user, {
+      body: {
+        documentId: document.id,
+        prompt: "Summarize",
+        provider: credentials.provider,
+        model: credentials.model,
+        messageCount: 0,
+      },
+    });
+    expect(response.status).toBe(200);
+    const body = JSON.parse((await response.text()).trim());
+    expect(body).toEqual({
+      error: "Your model has changed. Reopen the panel before sending.",
+    });
     expect(run).not.toHaveBeenCalled();
   });
 

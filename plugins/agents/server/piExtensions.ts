@@ -1,8 +1,11 @@
 import childProcess from "node:child_process";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { NotFoundError, ValidationError } from "@server/errors";
+import { MutexLock } from "@server/utils/MutexLock";
+import { Minute } from "@shared/utils/time";
 import { isLoopbackUri } from "@shared/utils/urls";
 import {
   BUILTIN_PI_EXTENSIONS,
@@ -13,6 +16,8 @@ import type {
   PackageWorkerRequest,
   PackageWorkerResponse,
 } from "./packageWorker";
+
+const workspaceLocks = new Map<string, Promise<void>>();
 
 const maxExtensions = 32;
 const maxExtensionFileBytes = 2 * 1024 * 1024;
@@ -73,47 +78,52 @@ export function getWorkspacePiExtensions(teamId: string): string[] {
  * @returns metadata for the saved file extension.
  * @throws ValidationError if the filename, extension, size, or limit is invalid.
  */
-export function installPiExtensionFile(
+export async function installPiExtensionFile(
   teamId: string,
   originalName: string,
   content: Buffer
-): InstalledPiExtension {
+): Promise<InstalledPiExtension> {
   const filename = validateExtensionFilename(originalName);
   if (!content.length || content.length > maxExtensionFileBytes) {
     throw ValidationError("Extension file must be non-empty and under 2 MB.");
   }
-  const workspaceDir = getWorkspaceExtensionsDir(teamId);
-  const extensionsDir = path.join(workspaceDir, "extensions");
-  fs.mkdirSync(extensionsDir, { recursive: true, mode: 0o700 });
 
-  const destPath = path.resolve(extensionsDir, filename);
-  if (!isPathInside(destPath, extensionsDir)) {
-    throw ValidationError("Invalid extension filename.");
-  }
+  return withWorkspaceExtensionLock(teamId, () => {
+    const workspaceDir = getWorkspaceExtensionsDir(teamId);
+    const extensionsDir = path.join(workspaceDir, "extensions");
+    fs.mkdirSync(extensionsDir, { recursive: true, mode: 0o700 });
 
-  const current = readManifest(teamId);
-  const id = `file:${filename}`;
-  const isReplacement = current.some((entry) => entry.id === id);
-  if (!isReplacement && current.length >= maxExtensions) {
-    throw ValidationError(`You can install up to ${maxExtensions} extensions.`);
-  }
+    const destPath = path.resolve(extensionsDir, filename);
+    if (!isPathInside(destPath, extensionsDir)) {
+      throw ValidationError("Invalid extension filename.");
+    }
 
-  fs.writeFileSync(destPath, content, { mode: 0o600 });
-  const record: StoredPiExtension = {
-    id,
-    kind: "file",
-    name: filename,
-    source: filename,
-    path: destPath,
-  };
-  const next = [...current.filter((entry) => entry.id !== id), record];
-  writeManifest(teamId, next);
-  return {
-    id: record.id,
-    kind: record.kind,
-    name: record.name,
-    source: record.source,
-  };
+    const current = readManifest(teamId);
+    const id = `file:${filename}`;
+    const isReplacement = current.some((entry) => entry.id === id);
+    if (!isReplacement && current.length >= maxExtensions) {
+      throw ValidationError(
+        `You can install up to ${maxExtensions} extensions.`
+      );
+    }
+
+    fs.writeFileSync(destPath, content, { mode: 0o600 });
+    const record: StoredPiExtension = {
+      id,
+      kind: "file",
+      name: filename,
+      source: filename,
+      path: destPath,
+    };
+    const next = [...current.filter((entry) => entry.id !== id), record];
+    writeManifest(teamId, next);
+    return {
+      id: record.id,
+      kind: record.kind,
+      name: record.name,
+      source: record.source,
+    };
+  });
 }
 
 /**
@@ -129,46 +139,53 @@ export async function installPiExtensionPackage(
   rawSource: string
 ): Promise<InstalledPiExtension> {
   const parsed = parseRemotePackageSource(rawSource);
-  const current = readManifest(teamId);
-  const id = `${parsed.kind}:${parsed.source}`;
-  const isReplacement = current.some((entry) => entry.id === id);
-  if (!isReplacement && current.length >= maxExtensions) {
-    throw ValidationError(`You can install up to ${maxExtensions} extensions.`);
-  }
 
-  const workspaceDir = getWorkspaceExtensionsDir(teamId);
-  const response = await runPackageWorker({
-    action: "install",
-    agentDir: workspaceDir,
-    source: parsed.source,
+  return withWorkspaceExtensionLock(teamId, async () => {
+    const current = readManifest(teamId);
+    const id = `${parsed.kind}:${parsed.source}`;
+    const isReplacement = current.some((entry) => entry.id === id);
+    if (!isReplacement && current.length >= maxExtensions) {
+      throw ValidationError(
+        `You can install up to ${maxExtensions} extensions.`
+      );
+    }
+
+    const workspaceDir = getWorkspaceExtensionsDir(teamId);
+    const response = await runPackageWorker({
+      action: "install",
+      agentDir: workspaceDir,
+      source: parsed.source,
+    });
+    const installedPath = response.installedPath
+      ? path.resolve(response.installedPath)
+      : undefined;
+    if (
+      !installedPath ||
+      !isPathInside(installedPath, workspaceDir) ||
+      !fs.existsSync(installedPath)
+    ) {
+      throw ValidationError(
+        "Could not locate the installed extension package."
+      );
+    }
+
+    const displayName = readPackageName(installedPath) ?? parsed.name;
+    const record: StoredPiExtension = {
+      id,
+      kind: parsed.kind,
+      name: displayName,
+      source: parsed.source,
+      path: installedPath,
+    };
+    const next = [...current.filter((entry) => entry.id !== id), record];
+    writeManifest(teamId, next);
+    return {
+      id: record.id,
+      kind: record.kind,
+      name: record.name,
+      source: record.source,
+    };
   });
-  const installedPath = response.installedPath
-    ? path.resolve(response.installedPath)
-    : undefined;
-  if (
-    !installedPath ||
-    !isPathInside(installedPath, workspaceDir) ||
-    !fs.existsSync(installedPath)
-  ) {
-    throw ValidationError("Could not locate the installed extension package.");
-  }
-
-  const displayName = readPackageName(installedPath) ?? parsed.name;
-  const record: StoredPiExtension = {
-    id,
-    kind: parsed.kind,
-    name: displayName,
-    source: parsed.source,
-    path: installedPath,
-  };
-  const next = [...current.filter((entry) => entry.id !== id), record];
-  writeManifest(teamId, next);
-  return {
-    id: record.id,
-    kind: record.kind,
-    name: record.name,
-    source: record.source,
-  };
 }
 
 /**
@@ -182,36 +199,38 @@ export async function removePiExtension(
   teamId: string,
   id: string
 ): Promise<void> {
-  const current = readManifest(teamId);
-  const target = current.find((entry) => entry.id === id);
-  if (!target) {
-    throw NotFoundError("Extension not found.");
-  }
-
-  const workspaceDir = getWorkspaceExtensionsDir(teamId);
-  if (target.kind === "file") {
-    const extensionsDir = path.join(workspaceDir, "extensions");
-    if (isPathInside(target.path, extensionsDir)) {
-      fs.rmSync(target.path, { force: true });
+  await withWorkspaceExtensionLock(teamId, async () => {
+    const current = readManifest(teamId);
+    const target = current.find((entry) => entry.id === id);
+    if (!target) {
+      throw NotFoundError("Extension not found.");
     }
-  } else {
-    try {
-      await runPackageWorker({
-        action: "remove",
-        agentDir: workspaceDir,
-        source: target.source,
-      });
-    } catch {
-      if (isPathInside(target.path, workspaceDir)) {
-        fs.rmSync(target.path, { recursive: true, force: true });
+
+    const workspaceDir = getWorkspaceExtensionsDir(teamId);
+    if (target.kind === "file") {
+      const extensionsDir = path.join(workspaceDir, "extensions");
+      if (isPathInside(target.path, extensionsDir)) {
+        fs.rmSync(target.path, { force: true });
+      }
+    } else {
+      try {
+        await runPackageWorker({
+          action: "remove",
+          agentDir: workspaceDir,
+          source: target.source,
+        });
+      } catch {
+        if (isPathInside(target.path, workspaceDir)) {
+          fs.rmSync(target.path, { recursive: true, force: true });
+        }
       }
     }
-  }
 
-  writeManifest(
-    teamId,
-    current.filter((entry) => entry.id !== id)
-  );
+    writeManifest(
+      teamId,
+      current.filter((entry) => entry.id !== id)
+    );
+  });
 }
 
 /**
@@ -346,13 +365,50 @@ function readManifest(teamId: string): StoredPiExtension[] {
   }
 }
 
+async function withWorkspaceExtensionLock<T>(
+  teamId: string,
+  fn: () => Promise<T> | T
+): Promise<T> {
+  const previous = workspaceLocks.get(teamId) ?? Promise.resolve();
+  let releaseLocal: () => void = () => undefined;
+  const next = new Promise<void>((resolve) => {
+    releaseLocal = resolve;
+  });
+  const tail = previous.then(() => next);
+  workspaceLocks.set(teamId, tail);
+
+  await previous;
+  try {
+    return await MutexLock.using(
+      `agents:extensions:${teamId}`,
+      Minute.ms,
+      async () => fn()
+    );
+  } finally {
+    releaseLocal();
+    if (workspaceLocks.get(teamId) === tail) {
+      workspaceLocks.delete(teamId);
+    }
+  }
+}
+
 function writeManifest(teamId: string, entries: StoredPiExtension[]): void {
-  getWorkspaceExtensionsDir(teamId);
-  fs.writeFileSync(
-    manifestPath(teamId),
-    JSON.stringify(entries, null, 2) + "\n",
-    { encoding: "utf8", mode: 0o600 }
+  const workspaceDir = getWorkspaceExtensionsDir(teamId);
+  const destPath = manifestPath(teamId);
+  const tempPath = path.join(
+    workspaceDir,
+    `extensions.${process.pid}.${randomUUID()}.tmp`
   );
+  try {
+    fs.writeFileSync(tempPath, JSON.stringify(entries, null, 2) + "\n", {
+      encoding: "utf8",
+      mode: 0o600,
+    });
+    fs.renameSync(tempPath, destPath);
+  } catch (err) {
+    fs.rmSync(tempPath, { force: true });
+    throw err;
+  }
 }
 
 function isStoredExtension(value: unknown): value is StoredPiExtension {
@@ -462,6 +518,12 @@ function parseRemotePackageSource(rawSource: string): {
       url = new URL(trimmed);
     } catch {
       throw ValidationError("Invalid git repository URL.");
+    }
+    if (
+      url.password ||
+      ((url.protocol === "http:" || url.protocol === "https:") && url.username)
+    ) {
+      throw ValidationError("Repository URLs must not include credentials.");
     }
     if (
       !url.hostname ||

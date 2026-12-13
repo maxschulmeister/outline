@@ -594,23 +594,114 @@ describe("Agents", () => {
     });
 
     await render();
-    const select = container.querySelector<HTMLSelectElement>(
-      'select[aria-label="Model"]'
+    const trigger = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Model"]'
     );
-    if (!select) {
+    if (!trigger) {
       throw new Error("Missing model selector");
     }
-    expect(select.value).toBe("chatgpt:gpt-6.1-sol");
+    expect(trigger.textContent).toContain("GPT-6.1-Sol");
 
-    await act(async () => {
-      select.value = "chatgpt:gpt-6.3-astra";
-      select.dispatchEvent(new Event("change", { bubbles: true }));
+    // Radix Select scrolls the highlighted item into view when opening.
+    const originalScrollIntoView = Object.getOwnPropertyDescriptor(
+      Element.prototype,
+      "scrollIntoView"
+    );
+    Object.defineProperty(Element.prototype, "scrollIntoView", {
+      value: vi.fn(),
+      configurable: true,
+      writable: true,
     });
+    try {
+      await act(async () => {
+        trigger.focus();
+        trigger.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })
+        );
+      });
+
+      const option = [
+        ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
+      ].find((el) => el.textContent?.includes("GPT-6.3-Astra"));
+      if (!option) {
+        throw new Error("Missing model option");
+      }
+
+      await act(async () => {
+        option.click();
+      });
+    } finally {
+      if (originalScrollIntoView) {
+        Object.defineProperty(
+          Element.prototype,
+          "scrollIntoView",
+          originalScrollIntoView
+        );
+      } else {
+        Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+      }
+    }
+
     expect(client.post).toHaveBeenCalledWith("/agents.configure", {
       provider: "chatgpt",
       model: "gpt-6.3-astra",
     });
-    expect(select.value).toBe("chatgpt:gpt-6.3-astra");
+    expect(trigger.textContent).toContain("GPT-6.3-Astra");
+  });
+
+  it("keeps already uploaded extensions visible when a later file in a batch fails", async () => {
+    const baseSettings = {
+      ...settings,
+      canConfigureExtensions: true,
+      builtinExtensions: ["builtin:mcp"],
+      extensions: [],
+    };
+    const afterFirstUpload = {
+      ...baseSettings,
+      extensions: [
+        {
+          id: "file:first.ts",
+          kind: "file" as const,
+          name: "first.ts",
+          source: "first.ts",
+        },
+      ],
+    };
+    let uploadCalls = 0;
+    vi.mocked(client.post).mockImplementation(async (path) => {
+      if (path === "/agents.extensions.upload") {
+        uploadCalls += 1;
+        if (uploadCalls === 1) {
+          return { data: afterFirstUpload };
+        }
+        throw new Error("Unsupported extension file.");
+      }
+      return { data: baseSettings };
+    });
+
+    await render("visible", true);
+    const fileInput =
+      container.querySelector<HTMLInputElement>("#pi-extension-file");
+    if (!fileInput) {
+      throw new Error("Missing extension file input");
+    }
+
+    const first = new File(["export default () => {};\n"], "first.ts", {
+      type: "text/plain",
+    });
+    const second = new File(["#!/bin/sh\n"], "second.sh", {
+      type: "text/plain",
+    });
+    await act(async () => {
+      Object.defineProperty(fileInput, "files", {
+        value: [first, second],
+        configurable: true,
+      });
+      fileInput.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+
+    expect(container.textContent).toContain("first.ts");
+    expect(container.textContent).toContain("Unsupported extension file.");
   });
 
   it("refreshes ChatGPT models in AI settings", async () => {

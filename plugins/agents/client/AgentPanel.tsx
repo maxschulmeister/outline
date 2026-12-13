@@ -15,6 +15,7 @@ import { s } from "@shared/styles";
 import { errToString } from "@shared/utils/error";
 import Button from "~/components/Button";
 import Flex from "~/components/Flex";
+import { InputSelect } from "~/components/InputSelect";
 import { useSplitView } from "~/components/SplitView/context";
 import Text from "~/components/Text";
 import useKeyDown from "~/hooks/useKeyDown";
@@ -31,6 +32,7 @@ import {
   type ChatSummary,
 } from "../shared/types";
 import {
+  buildModelSelectOptions,
   decodeModelSelection,
   encodeModelSelection,
   getConnectedModelGroups,
@@ -220,6 +222,11 @@ function Conversation({ documentId }: { documentId: string }) {
     [settings]
   );
 
+  const modelOptions = useMemo(
+    () => buildModelSelectOptions(modelGroups),
+    [modelGroups]
+  );
+
   const handleModelChange = async (encoded: string) => {
     const parsed = decodeModelSelection(encoded);
     if (
@@ -377,51 +384,23 @@ function Conversation({ documentId }: { documentId: string }) {
               />
               <Flex align="center" justify="space-between" gap={8}>
                 <ModelControls align="center" gap={6}>
-                  {modelGroups.length > 0 &&
+                  {modelOptions.length > 0 &&
                     settings.provider &&
                     settings.model && (
                       <ModelSelect
+                        label={t("Model")}
+                        labelHidden
                         aria-label={t("Model")}
+                        options={modelOptions}
                         disabled={busy || !!run}
                         value={encodeModelSelection(
                           settings.provider,
                           settings.model
                         )}
-                        onChange={(event) =>
-                          void handleModelChange(event.target.value)
-                        }
-                      >
-                        {modelGroups.length === 1
-                          ? modelGroups[0].models.map((choice) => (
-                              <option
-                                key={choice.value}
-                                value={encodeModelSelection(
-                                  modelGroups[0].provider,
-                                  choice.value
-                                )}
-                              >
-                                {choice.label}
-                              </option>
-                            ))
-                          : modelGroups.map((group) => (
-                              <optgroup
-                                key={group.provider}
-                                label={group.label}
-                              >
-                                {group.models.map((choice) => (
-                                  <option
-                                    key={choice.value}
-                                    value={encodeModelSelection(
-                                      group.provider,
-                                      choice.value
-                                    )}
-                                  >
-                                    {choice.label}
-                                  </option>
-                                ))}
-                              </optgroup>
-                            ))}
-                      </ModelSelect>
+                        onChange={(value) => void handleModelChange(value)}
+                        short
+                        nude
+                      />
                     )}
                   <SettingsLink to={settingsPath("ai")}>
                     {t("Settings")}
@@ -479,15 +458,17 @@ const ModelControls = styled(Flex)`
   min-width: 0;
 `;
 
-const ModelSelect = styled.select`
-  min-width: 0;
-  max-width: 100%;
-  padding: 3px 6px;
-  font-size: 12px;
-  border: 1px solid ${s("inputBorder")};
-  border-radius: 6px;
-  background: ${s("background")};
+const ModelSelect = styled(InputSelect)`
   color: ${s("textSecondary")};
+  font-weight: 500;
+  font-size: 12px;
+  height: 24px;
+  max-width: 100%;
+
+  & > * {
+    min-height: 24px;
+    line-height: 24px !important;
+  }
 `;
 
 const SettingsLink = styled(Link)`

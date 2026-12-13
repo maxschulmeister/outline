@@ -371,7 +371,7 @@ router.post(
     }
     const content = await fs.readFile(file.filepath);
     const fileName = file.originalFilename ?? file.newFilename;
-    installPiExtensionFile(user.teamId, fileName, content);
+    await installPiExtensionFile(user.teamId, fileName, content);
     ctx.body = { data: await settings(user) };
   }
 );
@@ -602,14 +602,25 @@ router.post(
 
     void AgentChat.exclusive(user, async (lockSignal) => {
       const abort = AbortSignal.any([signal, lockSignal]);
+      const active = await AgentCredential.findOne({
+        where: { userId: user.id },
+        order: [["updatedAt", "DESC"]],
+      });
+      if (
+        !active ||
+        active.provider !== ctx.input.body.provider ||
+        active.model !== ctx.input.body.model
+      ) {
+        throw new ModelChangedError();
+      }
       const messages = existing
         ? (await existing.reload()).current(messageCount).messages
         : [];
       const timestamp = Date.now();
       const { message, patch } = await runAgent(
         {
-          ...(await connection.reload().then((c) => c.resolve(user.teamId))),
-          model: connection.model,
+          ...(await active.resolve(user.teamId)),
+          model: active.model,
           document: context,
           history: messages.slice(-12),
           prompt,
@@ -649,7 +660,8 @@ router.post(
       (chat) => stream.end(JSON.stringify({ chat }) + "\n"),
       (err) => {
         if (!signal.aborted) {
-          const reconnectMessage =
+          const userMessage =
+            err instanceof ModelChangedError ||
             err instanceof ChatGPTReconnectError ||
             err instanceof ClaudeReconnectError ||
             err instanceof AntigravityReconnectError
@@ -658,7 +670,7 @@ router.post(
           stream.end(
             JSON.stringify({
               error:
-                reconnectMessage ??
+                userMessage ??
                 "Could not finish the response. Check your provider settings and try again.",
             }) + "\n"
           );
@@ -669,6 +681,13 @@ router.post(
 );
 
 export default router;
+
+class ModelChangedError extends Error {
+  constructor() {
+    super("Your model has changed. Reopen the panel before sending.");
+    this.name = "ModelChangedError";
+  }
+}
 
 async function readDocument(user: User, id: string) {
   const document = await Document.findByPk(id, {

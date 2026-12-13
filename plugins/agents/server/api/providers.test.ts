@@ -130,7 +130,7 @@ describe("Self-hosted VPS Pi extensions and provider logins", () => {
     expect(initial.canConnectAntigravity).toBeUndefined();
     expect(initial.extensions).toEqual([]);
 
-    // Local filesystem paths and loopback URLs must be rejected.
+    // Local filesystem paths, loopback URLs, and credential-bearing URLs must be rejected.
     for (const localPath of [
       "/etc/passwd",
       "~/.pi/agent/extensions/web.ts",
@@ -138,6 +138,10 @@ describe("Self-hosted VPS Pi extensions and provider logins", () => {
       "file:///tmp/ext.ts",
       "-e builtin:mcp",
       "http://[::1]/example/repo",
+      "https://ghp_secret@github.com/example/private",
+      "https://user:pass@github.com/example/private",
+      "http://user@github.com/example/private",
+      "ssh://git:secret@github.com/example/private",
     ]) {
       const rejected = await server.post(
         "/api/agents.extensions.install",
@@ -297,6 +301,75 @@ describe("Self-hosted VPS Pi extensions and provider logins", () => {
       await (await server.post("/api/agents.settings", member)).json()
     ).data;
     expect(memberAfterRemove.canConnectAntigravity).toBeUndefined();
+  });
+
+  it("preserves SSH usernames and serializes concurrent workspace extension installs", async () => {
+    env.URL = "https://docs.example.com";
+    const admin = await buildAdmin();
+
+    vi.spyOn(childProcess, "fork").mockImplementation(() => {
+      const child = new ChildProcess();
+      child.kill = vi.fn(() => true);
+      child.send = vi.fn((message: unknown) => {
+        const req = message as {
+          action: "install" | "remove";
+          agentDir: string;
+          source: string;
+        };
+        const name = req.source.includes("ssh-ext") ? "ssh-ext" : "second-ext";
+        const targetDir = req.source.startsWith("npm:")
+          ? path.join(req.agentDir, "npm", "node_modules", name)
+          : path.join(req.agentDir, "git", "github.com", "example", name);
+        fs.mkdirSync(targetDir, { recursive: true });
+        fs.writeFileSync(
+          path.join(targetDir, "package.json"),
+          JSON.stringify({ name })
+        );
+        setTimeout(() => {
+          child.emit("message", { ok: true, installedPath: targetDir });
+          child.emit("exit", 0, null);
+        }, 20);
+        return true;
+      });
+      return child;
+    });
+
+    const [sshRes, npmRes] = await Promise.all([
+      server.post("/api/agents.extensions.install", admin, {
+        body: { source: "ssh://git@github.com/example/ssh-ext" },
+      }),
+      server.post("/api/agents.extensions.install", admin, {
+        body: { source: "npm:second-ext" },
+      }),
+    ]);
+
+    expect(sshRes.status).toBe(200);
+    expect(npmRes.status).toBe(200);
+
+    const settingsRes = await server.post("/api/agents.settings", admin);
+    const settingsData = (await settingsRes.json()).data;
+    expect(settingsData.extensions).toEqual(
+      expect.arrayContaining([
+        {
+          id: "git:ssh://git@github.com/example/ssh-ext",
+          kind: "git",
+          name: "ssh-ext",
+          source: "ssh://git@github.com/example/ssh-ext",
+        },
+        {
+          id: "npm:npm:second-ext",
+          kind: "npm",
+          name: "second-ext",
+          source: "npm:second-ext",
+        },
+      ])
+    );
+
+    const workspaceDir = getWorkspaceExtensionsDir(admin.teamId);
+    const leftoverTempFiles = fs
+      .readdirSync(workspaceDir)
+      .filter((entry) => entry.endsWith(".tmp"));
+    expect(leftoverTempFiles).toEqual([]);
   });
 
   it("completes manual Claude OAuth on a remote VPS and always runs built-in plus uploaded extensions", async () => {
