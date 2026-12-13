@@ -8,6 +8,7 @@ import type {
   MentionType,
   PlanFeature,
 } from "@shared/types";
+import type { Editor } from "~/editor";
 import type Document from "~/models/Document";
 import type Integration from "~/models/Integration";
 import type Team from "~/models/Team";
@@ -23,6 +24,7 @@ import isCloudHosted from "./isCloudHosted";
 export enum Hook {
   DocumentSidebar = "documentSidebar",
   AISettings = "aiSettings",
+  SelectionAction = "selectionAction",
   Settings = "settings",
   Imports = "imports",
   Icon = "icon",
@@ -41,6 +43,16 @@ export type PluginValueMap = {
     component: React.ComponentType<{ document: Document }>;
   };
   [Hook.AISettings]: React.ComponentType;
+  [Hook.SelectionAction]: {
+    /** The icon displayed in the selection toolbar. */
+    icon: React.ElementType;
+    /** Returns the translated tooltip, read when the toolbar renders. */
+    tooltip: () => string;
+    /** A key that runs the action together with the platform modifier key. */
+    shortcut?: string;
+    /** Runs the action for the editor that holds the selection. */
+    onSelect: (editor: Editor) => void;
+  };
   [Hook.Settings]: {
     /** The group in settings sidebar this plugin belongs to. */
     group: string;

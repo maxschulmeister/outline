@@ -1,15 +1,24 @@
 import { Provider } from "mobx-react";
-import { act, Activity, Suspense } from "react";
+import { TextSelection, type EditorState } from "prosemirror-state";
+import { act, Activity, Suspense, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { ThemeProvider } from "styled-components";
 import { light } from "@shared/styles/theme";
+import { createEditorState, parser, serializer } from "@shared/test/editor";
 import { AgentPanel } from "plugins/agents/client/AgentPanel";
 import "plugins/agents/client";
+import { readEditorContext } from "plugins/agents/client/editorContext";
+import {
+  DocumentContextProvider,
+  useDocumentContext,
+} from "~/components/DocumentContext";
+import type { Editor } from "~/editor";
 import SettingsRoutes from "~/routes/settings";
 import { ActionContextProvider } from "~/hooks/useActionContext";
 import stores from "~/stores";
 import { client } from "~/utils/ApiClient";
+import { Hook, PluginManager } from "~/utils/PluginManager";
 
 const policy = vi.hoisted(() => ({ update: false }));
 vi.mock("~/hooks/usePolicy", () => ({ default: () => policy }));
@@ -46,6 +55,73 @@ const chat = {
   ],
   patch: { findText: "First\n  line", text: "New line" },
 };
+
+const markdown = "# Intro\n\nFirst paragraph.\n\nSecond paragraph.";
+
+/** Selects the first occurrence of a text, or places the cursor after it. */
+function stateWith(text: string, cursor = false): EditorState {
+  const state = createEditorState(parser.parse(markdown));
+  let from = 0;
+  state.doc.descendants((node, pos) => {
+    const index = node.isText ? (node.text ?? "").indexOf(text) : -1;
+    if (!from && index >= 0) {
+      from = pos + index;
+    }
+  });
+  const to = from + text.length;
+  return state.apply(
+    state.tr.setSelection(
+      TextSelection.create(state.doc, cursor ? to : from, to)
+    )
+  );
+}
+
+/** A stand-in for the editor, with the parts that agent context reads. */
+function fakeEditor(state: EditorState, focused = true) {
+  const view = { state, hasFocus: () => focused };
+  const editor = {
+    props: { id: "doc" },
+    view,
+    serializer,
+    getHeadings: () => [],
+    getTasks: () => [],
+  };
+  return {
+    editor: editor as unknown as Editor,
+    update: (next: EditorState, hasFocus: boolean) => {
+      view.state = next;
+      focused = hasFocus;
+    },
+  };
+}
+
+let documentContext: ReturnType<typeof useDocumentContext> | undefined;
+
+function CaptureDocumentContext() {
+  const context = useDocumentContext();
+  useEffect(() => {
+    documentContext = context;
+  }, [context]);
+  return null;
+}
+
+describe("readEditorContext", () => {
+  it("reads the selection with its section, or the block at the cursor", () => {
+    expect(
+      readEditorContext(fakeEditor(stateWith("Second paragraph.")).editor)
+    ).toEqual({
+      kind: "selection",
+      text: "Second paragraph.",
+      heading: "Intro",
+    });
+    expect(
+      readEditorContext(fakeEditor(stateWith("First", true)).editor)
+    ).toEqual({ kind: "cursor", text: "First paragraph.", heading: "Intro" });
+    expect(
+      readEditorContext(fakeEditor(createEditorState(parser.parse(""))).editor)
+    ).toBeUndefined();
+  });
+});
 
 describe("Agents", () => {
   const doc = stores.documents.add({ id: "doc" });
@@ -95,15 +171,18 @@ describe("Agents", () => {
           <MemoryRouter initialEntries={["/settings/ai"]}>
             <ActionContextProvider>
               <ThemeProvider theme={light}>
-                <Activity mode={mode}>
-                  {account ? (
-                    <Suspense>
-                      <SettingsRoutes />
-                    </Suspense>
-                  ) : (
-                    <AgentPanel document={doc} />
-                  )}
-                </Activity>
+                <DocumentContextProvider>
+                  <CaptureDocumentContext />
+                  <Activity mode={mode}>
+                    {account ? (
+                      <Suspense>
+                        <SettingsRoutes />
+                      </Suspense>
+                    ) : (
+                      <AgentPanel document={doc} />
+                    )}
+                  </Activity>
+                </DocumentContextProvider>
               </ThemeProvider>
             </ActionContextProvider>
           </MemoryRouter>
@@ -309,6 +388,107 @@ describe("Agents", () => {
     expect(client.post).toHaveBeenCalledWith("/agents.delete", { id: chat.id });
     expect(container.textContent).not.toContain(chat.patch.findText);
     expect(container.querySelector("textarea")?.value).toBe("");
+  });
+
+  const sendBodies = () => {
+    const fetch = vi
+      .fn<typeof window.fetch>()
+      .mockImplementation(async () =>
+        Response.json({ chat: { ...chat, patch: undefined } })
+      );
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      const response = await fetch(url, init);
+      return new Response(`${JSON.stringify(await response.json())}\n`);
+    });
+    return () =>
+      fetch.mock.calls.map(([, init]) => {
+        assert(typeof init?.body === "string");
+        return JSON.parse(init.body);
+      });
+  };
+
+  it("pins selections from the toolbar, sends them with the prompt and clears them", async () => {
+    const bodies = sendBodies();
+    await render();
+    const action = PluginManager.getHooks(Hook.SelectionAction).find(
+      ({ id }) => id === "agents"
+    );
+    assert(action);
+    await act(async () => {
+      action.value.onSelect(fakeEditor(stateWith("First paragraph.")).editor);
+      action.value.onSelect(fakeEditor(stateWith("Second paragraph.")).editor);
+    });
+    expect(stores.ui.getRightSidebar("primary")).toBe("plugin:agents");
+    expect(document.activeElement).toBe(container.querySelector("textarea"));
+    expect(container.textContent).toContain("First paragraph.");
+    await click("Remove “First paragraph.”");
+    expect(container.textContent).not.toContain("First paragraph.");
+    type("Shorten this");
+    await click("Send");
+    expect(bodies()[0].context).toEqual([
+      { kind: "selection", text: "Second paragraph.", heading: "Intro" },
+    ]);
+    expect(container.textContent).not.toContain("Second paragraph.");
+  });
+
+  it("follows the editor selection, keeps it while typing in the chat, and can ignore it", async () => {
+    const bodies = sendBodies();
+    const { editor, update } = fakeEditor(stateWith("First paragraph."));
+    await render();
+    await act(async () => {
+      documentContext?.setEditor(editor);
+      document.dispatchEvent(new Event("selectionchange"));
+    });
+    expect(container.textContent).toContain("First paragraph.");
+
+    // Focus moved to the composer, and the editor reset its selection.
+    await act(async () => {
+      update(stateWith("Second paragraph.", true), false);
+      document.dispatchEvent(new Event("selectionchange"));
+    });
+    expect(container.textContent).toContain("First paragraph.");
+    type("Rewrite this");
+    await click("Send");
+    expect(bodies()[0].context).toEqual([
+      { kind: "selection", text: "First paragraph.", heading: "Intro" },
+    ]);
+
+    await act(async () => {
+      update(stateWith("Second paragraph."), true);
+      document.dispatchEvent(new Event("selectionchange"));
+    });
+    await click("Ignore “Second paragraph.”");
+    type("Hello");
+    await click("Send");
+    expect(bodies()[1].context).toBeUndefined();
+  });
+
+  it("undoes the agent’s last edit", async () => {
+    vi.mocked(client.post).mockImplementation(async (path) => {
+      switch (path) {
+        case "/agents.list":
+          return { data: [{ id: chat.id, title: chat.title }] };
+        case "/agents.info":
+          return { data: { ...chat, patch: undefined, canUndo: true } };
+        case "/agents.undo":
+          return { data: { ...chat, patch: undefined, canUndo: false } };
+        default:
+          return { data: settings };
+      }
+    });
+    await render();
+    await act(async () => {
+      const select = container.querySelector("select");
+      assert(select);
+      select.value = chat.id;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await click("Undo");
+    expect(client.post).toHaveBeenCalledWith("/agents.undo", {
+      id: chat.id,
+      messageCount: 2,
+    });
+    expect(() => getButton("Undo")).toThrow();
   });
 
   it.each([false, true])(

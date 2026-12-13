@@ -270,7 +270,125 @@ describe("Private document chats", () => {
     expect(document.text).toContain("Roses are red,");
     expect(document.text).toContain("Violets are blue.");
   });
+
+  it("forwards the selection and cursor context to the agent", async () => {
+    const user = await buildUser();
+    const document = await buildDocument({
+      userId: user.id,
+      teamId: user.teamId,
+      text: "First paragraph.\n\nSecond paragraph.",
+    });
+    await server.post("/api/agents.configure", user, { body: credentials });
+    const run = vi
+      .spyOn(runner, "runAgent")
+      .mockImplementationOnce(async (input, _signal, onText) => {
+        onText("Ok");
+        return { message: assistantMessage(input, "Ok") };
+      });
+    const context = [
+      { kind: "selection", text: "Second paragraph." },
+      { kind: "cursor", text: "First paragraph.", heading: "Intro" },
+    ];
+    const response = await server.post("/api/agents.send", user, {
+      body: {
+        documentId: document.id,
+        provider: credentials.provider,
+        model: credentials.model,
+        prompt: "Shorten this",
+        messageCount: 0,
+        context,
+      },
+    });
+    await response.text();
+    expect(run.mock.calls[0][0].context).toEqual(context);
+  });
+
+  it("undoes the agent’s last edit and refuses once the document changed", async () => {
+    const user = await buildUser();
+    const document = await buildDocument({
+      userId: user.id,
+      teamId: user.teamId,
+      text: "Original text.",
+    });
+    await server.post("/api/agents.configure", user, { body: credentials });
+    const editTurn = () =>
+      vi
+        .spyOn(runner, "runAgent")
+        .mockImplementationOnce(async (input, _signal, onText, onEdit) => {
+          await onEdit?.({ editMode: "append", text: "\n\nAgent line." });
+          await onEdit?.({ editMode: "append", text: "\n\nSecond line." });
+          onText("Edited");
+          return { message: assistantMessage(input, "Edited") };
+        });
+    const send = async (messageCount: number, id?: string) => {
+      const response = await server.post("/api/agents.send", user, {
+        body: {
+          documentId: document.id,
+          id,
+          provider: credentials.provider,
+          model: credentials.model,
+          prompt: "Add lines",
+          messageCount,
+        },
+      });
+      const lines = (await response.text()).trim().split("\n");
+      return (JSON.parse(lines[lines.length - 1]) as { chat: Chat }).chat;
+    };
+
+    editTurn();
+    const chat = await send(0);
+    expect(chat.canUndo).toBe(true);
+    expect(JSON.stringify(chat)).not.toContain("Original text.");
+    await document.reload();
+    expect(document.text).toContain("Second line.");
+
+    const undo = await server.post("/api/agents.undo", user, {
+      body: { id: chat.id, messageCount: 2 },
+    });
+    expect(undo.status).toBe(200);
+    expect((await undo.json()).data.canUndo).toBe(false);
+    await document.reload();
+    expect(document.text).toBe("Original text.");
+    const again = await server.post("/api/agents.undo", user, {
+      body: { id: chat.id, messageCount: 2 },
+    });
+    expect(again.status).toBe(400);
+
+    editTurn();
+    const next = await send(2, chat.id);
+    expect(next.canUndo).toBe(true);
+    await document.update({ title: "Someone else edited this" });
+    const blocked = await server.post("/api/agents.undo", user, {
+      body: { id: chat.id, messageCount: 4 },
+    });
+    expect(blocked.status).toBe(409);
+    await document.reload();
+    expect(document.text).toContain("Second line.");
+  });
 });
+
+function assistantMessage(
+  input: { model: string; provider: string },
+  text: string
+) {
+  return {
+    role: "assistant" as const,
+    timestamp: Date.now(),
+    content: [{ type: "text" as const, text }],
+    api: "openai-responses",
+    model: input.model,
+    provider: input.provider,
+    stopReason: "stop" as const,
+    usage: {
+      input: 1,
+      output: 1,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 2,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    },
+  };
+}
 
 describe("Agent settings", () => {
   it("switches between personal providers without resending the keys", async () => {

@@ -243,7 +243,7 @@ export const SelectionToolbar = observer(function SelectionToolbar(
     if (item.name === "dimensions") {
       return item.visible ?? false;
     }
-    if (item.name && !commands[item.name]) {
+    if (item.name && !item.onClick && !commands[item.name]) {
       return false;
     }
     if (item.visible === false) {

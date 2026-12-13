@@ -6,14 +6,17 @@ import {
   type ThreadMessageLike,
 } from "@assistant-ui/react";
 import { projectPiThreadMessages } from "@assistant-ui/react-pi";
-import { PlusIcon, TrashIcon } from "outline-icons";
-import { useMemo, useState } from "react";
+import { reaction } from "mobx";
+import { observer } from "mobx-react";
+import { CloseIcon, PlusIcon, TrashIcon } from "outline-icons";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import styled from "styled-components";
 import { s } from "@shared/styles";
 import { errToString } from "@shared/utils/error";
 import Button from "~/components/Button";
+import { useDocumentContext } from "~/components/DocumentContext";
 import Flex from "~/components/Flex";
 import { InputSelect } from "~/components/InputSelect";
 import { useSplitView } from "~/components/SplitView/context";
@@ -33,8 +36,10 @@ import {
   type AgentSettings,
   type Chat,
   type ChatSummary,
+  type EditorContext,
   type ThinkingLevel,
 } from "../shared/types";
+import { agentContext, readEditorContext } from "./editorContext";
 import {
   buildModelSelectOptions,
   buildThinkingSelectOptions,
@@ -81,6 +86,11 @@ function Conversation({ documentId }: { documentId: string }) {
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string>();
+  const live = useEditorSelection();
+  const [ignored, setIgnored] = useState<EditorContext>();
+  const selection = live !== ignored ? live : undefined;
+  const [promptElement, setPromptElement] =
+    useState<HTMLTextAreaElement | null>(null);
   const [preferredThinking, setPreferredThinking] =
     usePersistedState<ThinkingLevel>("agents-thinking-level", "medium");
   const messageCount = chat?.messages.length ?? 0;
@@ -122,6 +132,24 @@ function Conversation({ documentId }: { documentId: string }) {
       ),
     [supportedThinkingLevels, t]
   );
+
+  // The editor toolbar asks for focus after pinning a selection, possibly
+  // before the panel has opened.
+  useEffect(() => {
+    if (!promptElement) {
+      return;
+    }
+    return reaction(
+      () => agentContext.wantsFocus(documentId),
+      (wantsFocus) => {
+        if (wantsFocus) {
+          agentContext.consumeFocus(documentId);
+          promptElement.focus();
+        }
+      },
+      { fireImmediately: true }
+    );
+  }, [documentId, promptElement]);
 
   const handleThinkingChange = (value: string) => {
     if (isThinkingLevel(value)) {
@@ -171,6 +199,11 @@ function Conversation({ documentId }: { documentId: string }) {
         return;
       }
       const prompt = part.text;
+      const quotes = agentContext.quotes(documentId);
+      const context =
+        selection && !quotes.some(({ text }) => text === selection.text)
+          ? [...quotes, selection]
+          : quotes;
 
       // Own cancellation here, not in effect cleanup: Activity tears down
       // effects when the user switches to comments or history.
@@ -188,6 +221,7 @@ function Conversation({ documentId }: { documentId: string }) {
               ? { thinkingLevel: activeThinkingLevel }
               : {}),
             prompt,
+            ...(context.length ? { context } : {}),
             messageCount,
           },
           controller.signal,
@@ -199,6 +233,8 @@ function Conversation({ documentId }: { documentId: string }) {
           }
         );
         setChat(result);
+        agentContext.clear(documentId);
+        setIgnored(live);
         setChats((previous) => [
           { id: result.id, title: result.title },
           ...(previous ?? []).filter(({ id }) => id !== result.id),
@@ -247,6 +283,25 @@ function Conversation({ documentId }: { documentId: string }) {
       setError(errToString(err));
     } finally {
       setConfirmDelete(false);
+      setBusy(false);
+    }
+  };
+
+  const handleUndo = async () => {
+    if (!chat?.canUndo) {
+      return;
+    }
+    setBusy(true);
+    setError(undefined);
+    try {
+      const { data } = await client.post<{ data: Chat }>("/agents.undo", {
+        id: chat.id,
+        messageCount,
+      });
+      setChat(data);
+    } catch (err) {
+      setError(errToString(err));
+    } finally {
       setBusy(false);
     }
   };
@@ -378,6 +433,21 @@ function Conversation({ documentId }: { documentId: string }) {
             )}
           </ThreadPrimitive.Messages>
           {run && !run.reply && <Text type="secondary">{t("Thinking…")}</Text>}
+          {!run && chat?.canUndo && (
+            <Flex align="center" justify="space-between" gap={8}>
+              <Text type="secondary" size="small">
+                {t("The agent edited the document.")}
+              </Text>
+              <Button
+                neutral
+                borderOnHover
+                disabled={disabled}
+                onClick={handleUndo}
+              >
+                {t("Undo")}
+              </Button>
+            </Flex>
+          )}
           {!run && chat?.patch && (
             <Review column gap={8}>
               <Text weight="xbold">{t("Before")}</Text>
@@ -426,7 +496,13 @@ function Conversation({ documentId }: { documentId: string }) {
             </Text>
           ) : (
             <Composer>
+              <ContextChips
+                documentId={documentId}
+                selection={selection}
+                onIgnore={() => setIgnored(live)}
+              />
               <Prompt
+                ref={setPromptElement}
                 aria-label={t("Message")}
                 placeholder={t("Ask about this document…")}
                 maxLength={8000}
@@ -503,6 +579,143 @@ function Conversation({ documentId }: { documentId: string }) {
     </AssistantRuntimeProvider>
   );
 }
+
+/**
+ * Follows the selection or cursor in the document editor. While focus is
+ * elsewhere, such as in the composer, the last context is kept.
+ *
+ * @returns the current editor context.
+ */
+function useEditorSelection() {
+  const documentContext = useDocumentContext();
+  const [context, setContext] = useState<EditorContext>();
+
+  useEffect(() => {
+    const handleSelectionChange = () => {
+      const { editor } = documentContext;
+      if (!editor?.view.hasFocus()) {
+        return;
+      }
+      const next = readEditorContext(editor);
+      setContext((previous) =>
+        previous?.kind === next?.kind &&
+        previous?.text === next?.text &&
+        previous?.heading === next?.heading
+          ? previous
+          : next
+      );
+    };
+    handleSelectionChange();
+    window.document.addEventListener("selectionchange", handleSelectionChange);
+    return () =>
+      window.document.removeEventListener(
+        "selectionchange",
+        handleSelectionChange
+      );
+  }, [documentContext]);
+
+  return context;
+}
+
+interface ContextChipsProps {
+  documentId: string;
+  /** The live editor selection or cursor, unless ignored. */
+  selection?: EditorContext;
+  onIgnore: () => void;
+}
+
+/** Shows the excerpts that are sent with the next message. */
+const ContextChips = observer(function ContextChips({
+  documentId,
+  selection,
+  onIgnore,
+}: ContextChipsProps) {
+  const { t } = useTranslation();
+  const quotes = agentContext.quotes(documentId);
+  const current =
+    selection && !quotes.some(({ text }) => text === selection.text)
+      ? selection
+      : undefined;
+
+  if (!quotes.length && !current) {
+    return null;
+  }
+
+  return (
+    <Chips gap={4} wrap>
+      {quotes.map((quote) => (
+        <Chip key={quote.text} align="center" gap={2}>
+          <ChipText>“{preview(quote.text)}”</ChipText>
+          <ChipButton
+            type="button"
+            aria-label={t("Remove “{{text}}”", { text: preview(quote.text) })}
+            onClick={() => agentContext.unpin(documentId, quote)}
+          >
+            <CloseIcon size={16} />
+          </ChipButton>
+        </Chip>
+      ))}
+      {current && (
+        <Chip align="center" gap={2} $live>
+          <ChipText>
+            {current.kind === "selection" ? t("Selection") : t("Cursor")}
+            {" · "}
+            {current.kind === "cursor" && current.heading
+              ? current.heading
+              : preview(current.text)}
+          </ChipText>
+          <ChipButton
+            type="button"
+            aria-label={t("Ignore “{{text}}”", {
+              text: preview(current.text),
+            })}
+            onClick={onIgnore}
+          >
+            <CloseIcon size={16} />
+          </ChipButton>
+        </Chip>
+      )}
+    </Chips>
+  );
+});
+
+function preview(text: string) {
+  const line = text.replace(/\s+/g, " ").trim();
+  return line.length > 40 ? `${line.slice(0, 40)}…` : line;
+}
+
+const Chips = styled(Flex)`
+  margin-bottom: 6px;
+`;
+
+const Chip = styled(Flex)<{ $live?: boolean }>`
+  max-width: 100%;
+  min-width: 0;
+  padding: 0 2px 0 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 22px;
+  color: ${s("textSecondary")};
+  background: ${(props) =>
+    props.$live ? "transparent" : props.theme.backgroundSecondary};
+  border: 1px ${(props) => (props.$live ? "dashed" : "solid")} ${s("divider")};
+`;
+
+const ChipText = styled.span`
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+`;
+
+const ChipButton = styled.button`
+  display: flex;
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: var(--pointer);
+`;
 
 const Panel = styled(Flex)`
   padding: 0 16px 16px;

@@ -49,7 +49,13 @@ import { getClientAbortSignal } from "@server/utils/koa";
 import type { Context } from "@server/types";
 import { AuthenticationType } from "@server/types";
 import { RateLimiterStrategy } from "@server/utils/RateLimiter";
-import { AgentChat } from "../AgentChat";
+import { AgentChat, type ChatContent } from "../AgentChat";
+import {
+  readDocumentContent,
+  readRevision,
+  restoreDocumentContent,
+  type UndoSnapshot,
+} from "../undo";
 import { callDocumentTool } from "../mcp";
 import {
   antigravityExtensionPath,
@@ -65,7 +71,6 @@ import { runAgent } from "../runner";
 import {
   isOAuthProvider,
   type AgentSettings,
-  type Chat,
   type DocumentEdit,
   type ModelOption,
 } from "../../shared/types";
@@ -568,13 +573,37 @@ router.post(
 );
 
 router.post(
+  "agents.undo",
+  session,
+  limit,
+  validate(schema.undo),
+  async (ctx: Context<z.infer<typeof schema.undo>>) => {
+    const { user } = ctx.auth;
+    const { id, messageCount } = ctx.input.body;
+    const data = await AgentChat.exclusive(user, async () => {
+      const chat = await AgentChat.ownedBy(user, id);
+      const { undo, ...content } = chat.current(messageCount);
+      if (!undo) {
+        throw ValidationError("There is no edit to undo.");
+      }
+      const document = await readDocument(user, chat.documentId);
+      authorize(user, "update", document);
+      await restoreDocumentContent(user, document.id, undo);
+      await chat.update({ content });
+      return chat.present();
+    });
+    ctx.body = { data };
+  }
+);
+
+router.post(
   "agents.send",
   session,
   limit,
   validate(schema.send),
   async (ctx: Context<z.infer<typeof schema.send>>) => {
     const { user } = ctx.auth;
-    const { id, documentId, prompt, messageCount, thinkingLevel } =
+    const { id, documentId, prompt, messageCount, thinkingLevel, context } =
       ctx.input.body;
     const document = await readDocument(user, documentId);
     const connection = await AgentCredential.findOne({
@@ -600,7 +629,7 @@ router.post(
       throw ValidationError("Start a new chat.");
     }
     const editable = !!can(user, "update", document);
-    const context = await callDocumentTool(
+    const markdown = await callDocumentTool(
       user,
       document.id,
       false,
@@ -645,9 +674,14 @@ router.post(
         ? (await existing.reload()).current(messageCount).messages
         : [];
       const timestamp = Date.now();
+
+      // Keep the content from before the turn's first edit, so the turn can be undone.
+      let undo: UndoSnapshot | undefined;
       const handleEdit = editable
         ? async (edit: DocumentEdit) => {
             abort.throwIfAborted();
+            const before =
+              undo?.content ?? (await readDocumentContent(document.id));
             await callDocumentTool(
               user,
               document.id,
@@ -655,6 +689,10 @@ router.post(
               "update_document",
               edit
             );
+            undo = {
+              content: before,
+              lastRevision: await readRevision(document.id),
+            };
             try {
               return await callDocumentTool(
                 user,
@@ -672,10 +710,11 @@ router.post(
         {
           ...(await active.resolve(user.teamId)),
           model: active.model,
-          document: context,
+          document: markdown,
           history: messages.slice(-12),
           prompt,
           editable,
+          ...(context?.length ? { context } : {}),
           ...(thinkingLevel ? { thinkingLevel } : {}),
           ...(extensions.length
             ? { agentDir: getLocalAgentDir(user.id), extensions }
@@ -689,7 +728,7 @@ router.post(
       );
 
       abort.throwIfAborted();
-      const content: Pick<Chat, "messages" | "patch"> = {
+      const content: ChatContent = {
         messages: [
           ...messages,
           { role: "user", timestamp, content: prompt },
@@ -699,6 +738,7 @@ router.post(
           editable && patch
             ? { ...patch, lastRevision: document.revisionCount }
             : undefined,
+        undo,
       };
       const chat = existing
         ? await existing.update({ content })

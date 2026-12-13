@@ -114,6 +114,37 @@ it("exposes edit_document and applies validated edits directly via onEdit", asyn
   expect(JSON.stringify(result)).not.toContain(input.apiKey);
 });
 
+it("tells the model which selection and cursor position the user refers to", async () => {
+  const { faux, stream } = stubProvider();
+  faux.setResponses([fauxAssistantMessage("Ok")]);
+  await runSession(
+    {
+      ...input,
+      prompt: "Shorten this",
+      context: [
+        { kind: "selection", text: "Another paragraph." },
+        { kind: "cursor", text: "An old paragraph.", heading: "Intro" },
+      ],
+    },
+    vi.fn()
+  );
+  const { messages } = stream.mock.calls[0][1];
+  const reference = JSON.stringify(
+    messages.find(
+      (message) =>
+        message.role === "user" &&
+        JSON.stringify(message).includes("Selected text")
+    )
+  );
+  expect(reference).toContain("Another paragraph.");
+  expect(reference).toContain("Cursor");
+  expect(reference).toContain("Intro");
+  expect(messages.at(-1)).toMatchObject({
+    role: "user",
+    content: [fauxText("Shorten this")],
+  });
+});
+
 it("writes directly into an empty document and upgrades append to replace", async () => {
   const { faux, stream } = stubProvider();
   const edits: unknown[] = [];

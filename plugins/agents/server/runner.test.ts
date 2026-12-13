@@ -19,6 +19,7 @@ function stubWorker() {
   const child = new ChildProcess();
   const send = vi.fn(() => true);
   child.send = send;
+  Object.defineProperty(child, "connected", { value: true });
   const kill = vi.spyOn(child, "kill").mockReturnValue(true);
   const fork = vi.spyOn(childProcess, "fork").mockReturnValue(child);
   return { child, send, kill, fork };
@@ -41,13 +42,13 @@ it("runs a cancellable, time-limited worker without inheriting secrets or Node f
     "HOME",
     "PI_CODING_AGENT_DIR",
   ]);
-  expect(send).toHaveBeenCalledWith(input);
-  child.emit("message", "Hello");
+  expect(send).toHaveBeenCalledWith({ type: "start", input });
+  child.emit("message", { type: "delta", delta: "Hello" });
   expect(onText).toHaveBeenCalledWith("Hello");
   controller.abort();
   child.emit("error", new Error("secret"));
   await expect(pending).rejects.toThrow("Agent failed");
-  child.emit("message", "Late chunk");
+  child.emit("message", { type: "delta", delta: "Late chunk" });
   expect(onText).toHaveBeenCalledOnce();
 });
 
@@ -56,7 +57,7 @@ it("terminates the worker if the stream consumer fails", async () => {
   const pending = runAgent(input, new AbortController().signal, () => {
     throw new Error("Stream closed");
   });
-  child.emit("message", "Hello");
+  child.emit("message", { type: "delta", delta: "Hello" });
   await expect(pending).rejects.toThrow("Agent failed");
   expect(kill).toHaveBeenCalledWith("SIGKILL");
 });

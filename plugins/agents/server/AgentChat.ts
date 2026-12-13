@@ -11,6 +11,12 @@ import IdModel from "@server/models/base/IdModel";
 import Encrypted from "@server/models/decorators/Encrypted";
 import { MutexLock } from "@server/utils/MutexLock";
 import type { Chat } from "../shared/types";
+import type { UndoSnapshot } from "./undo";
+
+/** The stored conversation, including data never sent to the client. */
+export type ChatContent = Pick<Chat, "messages" | "patch"> & {
+  undo?: UndoSnapshot;
+};
 
 /** A private document conversation, never included in the shared editor state. */
 @Table({ tableName: "agent_chats", modelName: "agent_chat" })
@@ -69,7 +75,7 @@ export class AgentChat extends IdModel<
 
   @Column(DataType.BLOB)
   @Encrypted
-  content: Pick<Chat, "messages" | "patch">;
+  content: ChatContent;
 
   /**
    * Returns the transcript if the client is acting on the current turn.
@@ -92,6 +98,7 @@ export class AgentChat extends IdModel<
    * @returns the private chat without internal fields.
    */
   public present(): Chat {
-    return { id: this.id, title: this.title, ...this.content };
+    const { undo, ...content } = this.content;
+    return { id: this.id, title: this.title, ...content, canUndo: !!undo };
   }
 }

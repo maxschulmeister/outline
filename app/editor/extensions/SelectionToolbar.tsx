@@ -8,9 +8,14 @@ import { isInNotice } from "@shared/editor/queries/isInNotice";
 import { isMarkActive } from "@shared/editor/queries/isMarkActive";
 import { isNodeActive } from "@shared/editor/queries/isNodeActive";
 import {
+  MenuItemGroup,
   MenuType,
+  type MenuItem,
+  type SelectionContext,
   type SelectionToolbarMenuDescriptor,
 } from "@shared/editor/types";
+import { isModKey, metaDisplay } from "@shared/utils/keyboard";
+import { Hook, PluginManager } from "~/utils/PluginManager";
 import { CodeBlockHoverToolbar } from "../components/CodeBlockHoverToolbar";
 import { MentionHoverMenu } from "../components/MentionHoverMenu";
 import { SelectionToolbar } from "../components/SelectionToolbar";
@@ -47,6 +52,21 @@ export default class SelectionToolbarExtension extends Extension {
               this.handleUpdate(view, view.state);
               return false;
             },
+          },
+          handleKeyDown: (_view, event) => {
+            if (!isModKey(event) || event.shiftKey || event.altKey) {
+              return false;
+            }
+
+            // Plugins load after the editor can be created, so look them up per key press.
+            const action = PluginManager.getHooks(Hook.SelectionAction).find(
+              ({ value }) => value.shortcut === event.key.toLowerCase()
+            );
+            if (!action) {
+              return false;
+            }
+            action.value.onSelect(this.editor);
+            return true;
           },
         },
       }),
@@ -117,8 +137,10 @@ export default class SelectionToolbarExtension extends Extension {
       {
         priority: 30,
         matches: (ctx) => ctx.readOnly,
-        getItems: (ctx) =>
-          getReadOnlyMenuItems(ctx, this.editor.props.canComment ?? false),
+        getItems: (ctx) => [
+          ...getReadOnlyMenuItems(ctx, this.editor.props.canComment ?? false),
+          ...this.pluginMenuItems(ctx),
+        ],
       },
       {
         priority: 20,
@@ -130,8 +152,37 @@ export default class SelectionToolbarExtension extends Extension {
       {
         priority: 0,
         matches: () => true,
-        getItems: (ctx) => getFormattingMenuItems(ctx),
+        getItems: (ctx) => [
+          ...getFormattingMenuItems(ctx),
+          ...this.pluginMenuItems(ctx),
+        ],
       },
+    ];
+  }
+
+  /**
+   * Returns toolbar items for actions that plugins register on selected text.
+   *
+   * @param ctx - the current selection context.
+   * @returns the plugin menu items, preceded by a separator.
+   */
+  private pluginMenuItems(ctx: SelectionContext): MenuItem[] {
+    const actions = PluginManager.getHooks(Hook.SelectionAction);
+    if (ctx.isEmpty || ctx.isInCodeBlock || !actions.length) {
+      return [];
+    }
+    return [
+      { name: "separator" },
+      ...actions.map(({ id, value }) => ({
+        name: `plugin:${id}`,
+        group: MenuItemGroup.inline,
+        tooltip: value.tooltip(),
+        shortcut: value.shortcut
+          ? `${metaDisplay}+${value.shortcut.toUpperCase()}`
+          : undefined,
+        icon: <value.icon />,
+        onClick: () => value.onSelect(this.editor),
+      })),
     ];
   }
 
