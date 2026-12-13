@@ -37,6 +37,18 @@ export const BUILTIN_PI_EXTENSIONS = [
   "builtin:tool-search",
 ] as const;
 
+export const THINKING_LEVELS = [
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+] as const;
+
+export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
+
 export type OAuthProvider = "chatgpt" | "claude" | "antigravity";
 
 export type Provider = string;
@@ -46,6 +58,7 @@ export type PiProvider = string;
 export interface ModelOption {
   label: string;
   value: string;
+  thinkingLevels?: ThinkingLevel[];
 }
 
 export interface ApiKeyProviderInfo {
@@ -80,6 +93,7 @@ export interface AgentInput {
   history: (PiUserMessage | PiAssistantMessage)[];
   prompt: string;
   editable: boolean;
+  thinkingLevel?: ThinkingLevel;
   agentDir?: string;
   extensions?: string[];
 }
@@ -124,6 +138,49 @@ export interface ChatSummary {
 export interface Chat extends ChatSummary {
   messages: AgentInput["history"];
   patch?: NonNullable<AgentResult["patch"]> & { lastRevision: number };
+}
+
+/**
+ * Checks whether a string is a valid Pi thinking level.
+ *
+ * @param value the candidate thinking level string.
+ * @returns true when value is a supported ThinkingLevel.
+ */
+export function isThinkingLevel(value: string): value is ThinkingLevel {
+  return THINKING_LEVELS.some((level) => level === value);
+}
+
+/**
+ * Clamps a preferred thinking level to the closest level supported by a model.
+ *
+ * @param supported the ordered thinking levels supported by the active model.
+ * @param preferred the user's preferred thinking level.
+ * @returns the effective thinking level for the model.
+ */
+export function resolveThinkingLevel(
+  supported: readonly ThinkingLevel[],
+  preferred: ThinkingLevel
+): ThinkingLevel {
+  if (supported.includes(preferred)) {
+    return preferred;
+  }
+  const index = THINKING_LEVELS.indexOf(preferred);
+  if (index === -1) {
+    return supported[0] ?? "off";
+  }
+  for (let i = index; i < THINKING_LEVELS.length; i++) {
+    const candidate = THINKING_LEVELS[i];
+    if (supported.includes(candidate)) {
+      return candidate;
+    }
+  }
+  for (let i = index - 1; i >= 0; i--) {
+    const candidate = THINKING_LEVELS[i];
+    if (supported.includes(candidate)) {
+      return candidate;
+    }
+  }
+  return supported[0] ?? "off";
 }
 
 /**

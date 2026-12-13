@@ -592,7 +592,11 @@ describe("Self-hosted VPS Pi extensions and provider logins", () => {
       connected: ["claude"],
       claude: {
         models: expect.arrayContaining([
-          { value: "claude-sonnet-4-6", label: "Claude Sonnet 4.6" },
+          expect.objectContaining({
+            value: "claude-sonnet-4-6",
+            label: "Claude Sonnet 4.6",
+            thinkingLevels: expect.arrayContaining(["off", "medium", "high"]),
+          }),
         ]),
       },
     });

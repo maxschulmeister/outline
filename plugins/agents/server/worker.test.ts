@@ -215,3 +215,14 @@ it("runs sessions for any Pi API-key provider such as Google", async () => {
   );
   expect(result.message.content).toEqual([fauxText("Gemini response.")]);
 });
+
+it("passes the requested thinkingLevel through to Pi", async () => {
+  const { faux, stream } = stubProvider();
+  faux.setResponses([fauxAssistantMessage("Reasoned answer.")]);
+  const result = await runSession(
+    { ...input, thinkingLevel: "xhigh" },
+    vi.fn()
+  );
+  expect(stream.mock.calls[0][2]).toMatchObject({ reasoning: "xhigh" });
+  expect(result.message.content).toEqual([fauxText("Reasoned answer.")]);
+});

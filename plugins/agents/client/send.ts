@@ -1,11 +1,12 @@
 import { CSRF } from "@shared/constants";
 import { getCSRFToken } from "~/utils/csrf";
-import type { Chat, Provider } from "../shared/types";
+import type { Chat, Provider, ThinkingLevel } from "../shared/types";
 
 interface SendInput {
   documentId: string;
   model: string;
   provider: Provider;
+  thinkingLevel?: ThinkingLevel;
   id?: string;
   messageCount: number;
   prompt: string;

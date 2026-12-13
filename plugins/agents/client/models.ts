@@ -6,6 +6,7 @@ import {
   type ApiKeyProviderInfo,
   type ModelOption,
   type Provider,
+  type ThinkingLevel,
 } from "../shared/types";
 
 export interface ProviderModelGroup {
@@ -61,6 +62,28 @@ export function getProviderModels(
     return models[provider].map((value) => ({ value, label: value }));
   }
   return [];
+}
+
+/**
+ * Returns the supported thinking levels for the active provider and model.
+ *
+ * @param provider the active provider identifier.
+ * @param model the active model identifier.
+ * @param settings the loaded agent settings.
+ * @returns the supported thinking levels, or an empty array when unavailable.
+ */
+export function getModelThinkingLevels(
+  provider: Provider | null,
+  model: string | null,
+  settings: AgentSettings | undefined
+): ThinkingLevel[] {
+  if (!provider || !model || !settings) {
+    return [];
+  }
+  const match = getProviderModels(provider, settings).find(
+    (entry) => entry.value === model
+  );
+  return match?.thinkingLevels ?? [];
 }
 
 /**
@@ -153,6 +176,32 @@ export function buildModelSelectOptions(
     }
   });
   return options;
+}
+
+/**
+ * Converts supported thinking levels into InputSelect options under a heading.
+ *
+ * @param levels the thinking levels supported by the active model.
+ * @param labels display labels for each thinking level.
+ * @param heading menu heading text.
+ * @returns flat InputSelect option entries.
+ */
+export function buildThinkingSelectOptions(
+  levels: readonly ThinkingLevel[],
+  labels: Record<ThinkingLevel, string>,
+  heading: string
+): Option[] {
+  if (levels.length <= 1) {
+    return [];
+  }
+  return [
+    { type: "heading", label: heading },
+    ...levels.map((level) => ({
+      type: "item" as const,
+      value: level,
+      label: labels[level],
+    })),
+  ];
 }
 
 const providerSlugPattern = /^[a-z0-9-]+$/;

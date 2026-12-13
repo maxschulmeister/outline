@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { BaseSchema } from "@server/routes/api/schema";
+import { THINKING_LEVELS } from "../../shared/types";
 
 export const list = BaseSchema.extend({
   body: z.object({ documentId: z.uuid() }),
@@ -62,6 +63,7 @@ export const send = BaseSchema.extend({
     id: z.uuid().optional(),
     provider: providerId,
     model: z.string().trim().min(1).max(160),
+    thinkingLevel: z.enum(THINKING_LEVELS).optional(),
     prompt: z.string().trim().min(1).max(8000),
     messageCount,
   }),

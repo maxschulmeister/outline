@@ -349,8 +349,16 @@ it("refreshes ChatGPT models on demand and keeps all visible slugs", async () =>
   const body = await refreshed.json();
   expect(body.data.model).toBe("gpt-6.1-sol");
   expect(body.data.chatgpt.models).toEqual([
-    { value: "gpt-6.3-astra", label: "GPT-6.3-Astra" },
-    { value: "gpt-6.1-sol", label: "GPT-6.1-Sol" },
+    {
+      value: "gpt-6.3-astra",
+      label: "GPT-6.3-Astra",
+      thinkingLevels: ["low", "medium", "high", "xhigh", "max"],
+    },
+    {
+      value: "gpt-6.1-sol",
+      label: "GPT-6.1-Sol",
+      thinkingLevels: ["low", "medium", "high", "xhigh", "max"],
+    },
   ]);
 
   const selected = await server.post("/api/agents.configure", user, {

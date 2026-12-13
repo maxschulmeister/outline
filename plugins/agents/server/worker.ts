@@ -119,7 +119,7 @@ export async function runSession(
       services,
       sessionManager,
       model,
-      thinkingLevel: "off",
+      thinkingLevel: input.thinkingLevel ?? "off",
       noTools: "builtin",
       customTools: input.editable ? [propose] : [],
     });
@@ -132,7 +132,7 @@ export async function runSession(
       agentDir: "/dev/null",
       modelRuntime,
       model,
-      thinkingLevel: "off",
+      thinkingLevel: input.thinkingLevel ?? "off",
       sessionManager,
       settingsManager,
       tools: input.editable ? [propose.name] : [],
@@ -163,7 +163,8 @@ export async function runSession(
   const turnLimit = hasExtensions ? maxExtensionTurns : maxTurns;
 
   try {
-    let size = 0;
+    let textSize = 0;
+    let reasoningSize = 0;
     let turns = 0;
     session.subscribe((event) => {
       if (
@@ -180,11 +181,19 @@ export async function runSession(
       }
       const update = event.assistantMessageEvent;
       if ("delta" in update && turns <= turnLimit) {
-        size += Buffer.byteLength(update.delta);
-        if (size > maxOutput) {
-          void session.abort();
-        } else if (update.type === "text_delta") {
-          onText(update.delta);
+        const bytes = Buffer.byteLength(update.delta);
+        if (update.type === "text_delta") {
+          textSize += bytes;
+          if (textSize > maxOutput) {
+            void session.abort();
+          } else {
+            onText(update.delta);
+          }
+        } else {
+          reasoningSize += bytes;
+          if (reasoningSize > maxReasoningOutput) {
+            void session.abort();
+          }
         }
       }
     });
@@ -193,7 +202,8 @@ export async function runSession(
     if (
       last?.role !== "assistant" ||
       last.stopReason !== "stop" ||
-      size > maxOutput ||
+      textSize > maxOutput ||
+      reasoningSize > maxReasoningOutput ||
       turns > turnLimit
     ) {
       throw new Error("Agent failed");
@@ -227,6 +237,7 @@ export async function runSession(
 }
 
 const maxOutput = 64 * 1024;
+const maxReasoningOutput = 256 * 1024;
 
 // Allow the proposal, one correction if needed, and the final reply.
 const maxTurns = 3;

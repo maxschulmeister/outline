@@ -1,15 +1,27 @@
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import type { InMemoryCredentialStore } from "@earendil-works/pi-ai";
+import type {
+  getSupportedThinkingLevels,
+  InMemoryCredentialStore,
+  isModelType,
+} from "@earendil-works/pi-ai";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import type { ApiKeyProviderInfo, ModelOption } from "../shared/types";
+import type {
+  ApiKeyProviderInfo,
+  ModelOption,
+  ThinkingLevel,
+} from "../shared/types";
 
 export interface PiCatalog {
   providers: ApiKeyProviderInfo[];
   hasProvider: (providerId: string) => boolean;
   getModels: (providerId: string) => ModelOption[];
   hasModel: (providerId: string, modelId: string) => boolean;
+  getThinkingLevels: (
+    providerId: string,
+    modelId: string
+  ) => ThinkingLevel[] | undefined;
   validateApiKey: (providerId: string, apiKey: string) => string | undefined;
 }
 
@@ -98,6 +110,8 @@ function loadEsmPackage<T>(pkg: string): T {
 async function loadPiCatalog(): Promise<PiCatalog> {
   const piAi = loadEsmPackage<{
     InMemoryCredentialStore: typeof InMemoryCredentialStore;
+    getSupportedThinkingLevels: typeof getSupportedThinkingLevels;
+    isModelType: typeof isModelType;
   }>("@earendil-works/pi-ai");
   const piAgent = loadEsmPackage<{
     ModelRuntime: typeof ModelRuntime;
@@ -110,10 +124,22 @@ async function loadPiCatalog(): Promise<PiCatalog> {
 
   const modelsByProvider = new Map<
     string,
-    { id: string; name: string; baseUrl?: string }[]
+    {
+      id: string;
+      name: string;
+      baseUrl?: string;
+      thinkingLevels: ThinkingLevel[];
+    }[]
+  >();
+  const thinkingLevelsByProvider = new Map<
+    string,
+    Map<string, ThinkingLevel[]>
   >();
   const seenByProvider = new Map<string, Set<string>>();
   for (const model of runtime.getAllModels()) {
+    if (!piAi.isModelType(model, "chat")) {
+      continue;
+    }
     let seen = seenByProvider.get(model.provider);
     if (!seen) {
       seen = new Set<string>();
@@ -123,11 +149,19 @@ async function loadPiCatalog(): Promise<PiCatalog> {
       continue;
     }
     seen.add(model.id);
+    const thinkingLevels = piAi.getSupportedThinkingLevels(model);
+    let levelsForProvider = thinkingLevelsByProvider.get(model.provider);
+    if (!levelsForProvider) {
+      levelsForProvider = new Map<string, ThinkingLevel[]>();
+      thinkingLevelsByProvider.set(model.provider, levelsForProvider);
+    }
+    levelsForProvider.set(model.id, thinkingLevels);
     const existing = modelsByProvider.get(model.provider);
     const entry = {
       id: model.id,
       name: model.name || model.id,
       baseUrl: model.baseUrl,
+      thinkingLevels,
     };
     if (existing) {
       existing.push(entry);
@@ -156,7 +190,11 @@ async function loadPiCatalog(): Promise<PiCatalog> {
     }
 
     const ordered = orderModels(provider.id, entries);
-    const options = ordered.map((m) => ({ value: m.id, label: m.name }));
+    const options = ordered.map((m) => ({
+      value: m.id,
+      label: m.name,
+      thinkingLevels: m.thinkingLevels,
+    }));
     optionsByProvider.set(provider.id, options);
     modelSetsByProvider.set(provider.id, new Set(ordered.map((m) => m.id)));
     providers.push({
@@ -174,14 +212,16 @@ async function loadPiCatalog(): Promise<PiCatalog> {
     getModels: (providerId) => optionsByProvider.get(providerId) ?? [],
     hasModel: (providerId, modelId) =>
       modelSetsByProvider.get(providerId)?.has(modelId) ?? false,
+    getThinkingLevels: (providerId, modelId) =>
+      thinkingLevelsByProvider.get(providerId)?.get(modelId),
     validateApiKey,
   };
 }
 
-function orderModels(
+function orderModels<T extends { id: string; name: string }>(
   providerId: string,
-  entries: { id: string; name: string }[]
-) {
+  entries: T[]
+): T[] {
   const preferred = preferredDefaults[providerId];
   if (!preferred) {
     return entries;

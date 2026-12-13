@@ -276,8 +276,16 @@ describe("Agent settings", () => {
     });
     expect(googleData.providerModels.google).toEqual(
       expect.arrayContaining([
-        { value: "gemini-2.5-flash", label: "Gemini 2.5 Flash" },
-        { value: "gemini-2.5-pro", label: "Gemini 2.5 Pro" },
+        expect.objectContaining({
+          value: "gemini-2.5-flash",
+          label: "Gemini 2.5 Flash",
+          thinkingLevels: expect.arrayContaining(["off", "medium", "high"]),
+        }),
+        expect.objectContaining({
+          value: "gemini-2.5-pro",
+          label: "Gemini 2.5 Pro",
+          thinkingLevels: expect.arrayContaining(["off", "medium", "high"]),
+        }),
       ])
     );
 
@@ -295,6 +303,7 @@ describe("Agent settings", () => {
         documentId: document.id,
         provider: "google",
         model: "gemini-2.5-pro",
+        thinkingLevel: "high",
         prompt: "Summarize",
         messageCount: 0,
       },
@@ -303,6 +312,7 @@ describe("Agent settings", () => {
     expect(runAgent.mock.calls[0][0]).toMatchObject({
       provider: "google",
       model: "gemini-2.5-pro",
+      thinkingLevel: "high",
       apiKey: "AIzaSyExampleKeyForGoogleGemini12345",
     });
   });

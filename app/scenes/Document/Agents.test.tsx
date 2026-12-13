@@ -80,6 +80,7 @@ describe("Agents", () => {
   afterEach(() => {
     act(() => root.unmount());
     container.remove();
+    localStorage.clear();
     vi.unstubAllGlobals();
     vi.clearAllMocks();
   });
@@ -568,6 +569,51 @@ describe("Agents", () => {
     ).toBe("");
   });
 
+  const selectRadixOption = async (
+    trigger: HTMLButtonElement,
+    optionLabel: string
+  ) => {
+    // Radix Select scrolls the highlighted item into view when opening.
+    const originalScrollIntoView = Object.getOwnPropertyDescriptor(
+      Element.prototype,
+      "scrollIntoView"
+    );
+    Object.defineProperty(Element.prototype, "scrollIntoView", {
+      value: vi.fn(),
+      configurable: true,
+      writable: true,
+    });
+    try {
+      await act(async () => {
+        trigger.focus();
+        trigger.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })
+        );
+      });
+
+      const option = [
+        ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
+      ].find((el) => el.textContent?.includes(optionLabel));
+      if (!option) {
+        throw new Error(`Missing option: ${optionLabel}`);
+      }
+
+      await act(async () => {
+        option.click();
+      });
+    } finally {
+      if (originalScrollIntoView) {
+        Object.defineProperty(
+          Element.prototype,
+          "scrollIntoView",
+          originalScrollIntoView
+        );
+      } else {
+        Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+      }
+    }
+  };
+
   it("switches models inline in the agent panel", async () => {
     const initial = {
       ...settings,
@@ -602,51 +648,91 @@ describe("Agents", () => {
     }
     expect(trigger.textContent).toContain("GPT-6.1-Sol");
 
-    // Radix Select scrolls the highlighted item into view when opening.
-    const originalScrollIntoView = Object.getOwnPropertyDescriptor(
-      Element.prototype,
-      "scrollIntoView"
-    );
-    Object.defineProperty(Element.prototype, "scrollIntoView", {
-      value: vi.fn(),
-      configurable: true,
-      writable: true,
-    });
-    try {
-      await act(async () => {
-        trigger.focus();
-        trigger.dispatchEvent(
-          new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })
-        );
-      });
-
-      const option = [
-        ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
-      ].find((el) => el.textContent?.includes("GPT-6.3-Astra"));
-      if (!option) {
-        throw new Error("Missing model option");
-      }
-
-      await act(async () => {
-        option.click();
-      });
-    } finally {
-      if (originalScrollIntoView) {
-        Object.defineProperty(
-          Element.prototype,
-          "scrollIntoView",
-          originalScrollIntoView
-        );
-      } else {
-        Reflect.deleteProperty(Element.prototype, "scrollIntoView");
-      }
-    }
+    await selectRadixOption(trigger, "GPT-6.3-Astra");
 
     expect(client.post).toHaveBeenCalledWith("/agents.configure", {
       provider: "chatgpt",
       model: "gpt-6.3-astra",
     });
     expect(trigger.textContent).toContain("GPT-6.3-Astra");
+  });
+
+  it("selects reasoning level inline and sends it with the prompt", async () => {
+    document.cookie = "csrfToken=token";
+    const initial = {
+      ...settings,
+      connected: ["chatgpt"],
+      provider: "chatgpt",
+      model: "gpt-6.1-sol",
+      chatgpt: {
+        email: "me@example.com",
+        models: [
+          {
+            value: "gpt-6.1-sol",
+            label: "GPT-6.1-Sol",
+            thinkingLevels: ["low", "medium", "high", "xhigh", "max"] as const,
+          },
+          {
+            value: "gpt-4o",
+            label: "GPT-4o",
+            thinkingLevels: ["off"] as const,
+          },
+        ],
+      },
+    };
+    const nonReasoning = { ...initial, model: "gpt-4o" };
+    vi.mocked(client.post).mockImplementation(async (path) => {
+      if (path === "/agents.list") {
+        return { data: [] };
+      }
+      if (path === "/agents.configure") {
+        return { data: nonReasoning };
+      }
+      return { data: initial };
+    });
+
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(`${JSON.stringify({ chat })}\n`, {
+        status: 200,
+      })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await render();
+    const reasoningTrigger = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Reasoning"]'
+    );
+    if (!reasoningTrigger) {
+      throw new Error("Missing reasoning selector");
+    }
+    expect(reasoningTrigger.textContent).toContain("Medium");
+
+    await selectRadixOption(reasoningTrigger, "Extra high");
+    expect(reasoningTrigger.textContent).toContain("Extra high");
+
+    type("Analyze this");
+    await click("Send");
+
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      documentId: doc.id,
+      prompt: "Analyze this",
+      provider: "chatgpt",
+      model: "gpt-6.1-sol",
+      thinkingLevel: "xhigh",
+      messageCount: 0,
+    });
+
+    // Switching to a non-reasoning model hides the reasoning selector.
+    const modelTrigger = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Model"]'
+    );
+    if (!modelTrigger) {
+      throw new Error("Missing model selector");
+    }
+    await selectRadixOption(modelTrigger, "GPT-4o");
+    expect(
+      container.querySelector('button[aria-label="Reasoning"]')
+    ).toBeNull();
   });
 
   it("keeps already uploaded extensions visible when a later file in a batch fails", async () => {

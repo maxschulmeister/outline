@@ -102,6 +102,15 @@ async function settings(user: User): Promise<AgentSettings> {
       }
     }
   }
+  const chatgptFallbackThinkingLevels =
+    catalog.getThinkingLevels("openai", "gpt-6.2-sol") ??
+    catalog.getThinkingLevels("openai", "gpt-5.4");
+  const antigravityFallbackThinkingLevels = [
+    "off",
+    "low",
+    "medium",
+    "high",
+  ] as const;
   return {
     canConnectChatGPT: selfHosted,
     ...(selfHosted
@@ -115,13 +124,30 @@ async function settings(user: User): Promise<AgentSettings> {
     apiKeyProviders: catalog.providers,
     ...(Object.keys(providerModels).length ? { providerModels } : {}),
     chatgpt: isChatGPTSession(chatgpt)
-      ? { email: chatgpt.email, models: chatgpt.models }
+      ? {
+          email: chatgpt.email,
+          models: chatgpt.models.map((entry) => ({
+            ...entry,
+            thinkingLevels:
+              entry.thinkingLevels ??
+              catalog.getThinkingLevels("openai", entry.value) ??
+              chatgptFallbackThinkingLevels,
+          })),
+        }
       : undefined,
     claude: isClaudeSession(claude)
       ? { models: catalog.getModels("anthropic") }
       : undefined,
     antigravity: isAntigravitySession(antigravity)
-      ? { models: antigravity.models }
+      ? {
+          models: antigravity.models.map((entry) => ({
+            ...entry,
+            thinkingLevels: entry.thinkingLevels ??
+              catalog.getThinkingLevels("google", entry.value) ?? [
+                ...antigravityFallbackThinkingLevels,
+              ],
+          })),
+        }
       : undefined,
     antigravityLogin: antigravityAvailable
       ? getAntigravityLoginState(user.id)
@@ -547,7 +573,8 @@ router.post(
   validate(schema.send),
   async (ctx: Context<z.infer<typeof schema.send>>) => {
     const { user } = ctx.auth;
-    const { id, documentId, prompt, messageCount } = ctx.input.body;
+    const { id, documentId, prompt, messageCount, thinkingLevel } =
+      ctx.input.body;
     const document = await readDocument(user, documentId);
     const connection = await AgentCredential.findOne({
       where: { userId: user.id },
@@ -625,6 +652,7 @@ router.post(
           history: messages.slice(-12),
           prompt,
           editable,
+          ...(thinkingLevel ? { thinkingLevel } : {}),
           ...(extensions.length
             ? { agentDir: getLocalAgentDir(user.id), extensions }
             : {}),

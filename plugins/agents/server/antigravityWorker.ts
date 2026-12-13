@@ -1,5 +1,7 @@
 import {
+  getSupportedThinkingLevels,
   InMemoryCredentialStore,
+  isModelType,
   type AuthEvent,
   type AuthPrompt,
 } from "@earendil-works/pi-ai";
@@ -128,13 +130,18 @@ export async function runAntigravityLogin(
         signal,
       })
       .catch(() => undefined);
-    const catalog = modelRuntime
-      .getAllModels()
-      .filter((entry) => entry.provider === "antigravity-acp")
-      .map((entry) => ({
-        value: entry.id,
-        label: entry.name || entry.id,
-      }));
+    const catalog = modelRuntime.getAllModels().flatMap((entry) => {
+      if (entry.provider !== "antigravity-acp" || !isModelType(entry, "chat")) {
+        return [];
+      }
+      return [
+        {
+          value: entry.id,
+          label: entry.name || entry.id,
+          thinkingLevels: getSupportedThinkingLevels(entry),
+        },
+      ];
+    });
     if (!catalog.length) {
       throw new Error("No Antigravity models are available.");
     }

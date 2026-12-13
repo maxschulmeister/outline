@@ -19,6 +19,7 @@ import { InputSelect } from "~/components/InputSelect";
 import { useSplitView } from "~/components/SplitView/context";
 import Text from "~/components/Text";
 import useKeyDown from "~/hooks/useKeyDown";
+import usePersistedState from "~/hooks/usePersistedState";
 import useRequest from "~/hooks/useRequest";
 import useStores from "~/hooks/useStores";
 import type Document from "~/models/Document";
@@ -26,16 +27,21 @@ import SidebarLayout from "~/scenes/Document/components/SidebarLayout";
 import { client } from "~/utils/ApiClient";
 import { settingsPath } from "~/utils/routeHelpers";
 import {
+  isThinkingLevel,
   providerLabel,
+  resolveThinkingLevel,
   type AgentSettings,
   type Chat,
   type ChatSummary,
+  type ThinkingLevel,
 } from "../shared/types";
 import {
   buildModelSelectOptions,
+  buildThinkingSelectOptions,
   decodeModelSelection,
   encodeModelSelection,
   getConnectedModelGroups,
+  getModelThinkingLevels,
 } from "./models";
 import { send } from "./send";
 import { useAgentSettings } from "./useAgentSettings";
@@ -75,9 +81,53 @@ function Conversation({ documentId }: { documentId: string }) {
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string>();
+  const [preferredThinking, setPreferredThinking] =
+    usePersistedState<ThinkingLevel>("agents-thinking-level", "medium");
   const messageCount = chat?.messages.length ?? 0;
   const full = messageCount >= 100;
   const disabled = busy || !!run || !chats;
+
+  const supportedThinkingLevels = useMemo(
+    () =>
+      getModelThinkingLevels(
+        settings?.provider ?? null,
+        settings?.model ?? null,
+        settings
+      ),
+    [settings]
+  );
+
+  const activeThinkingLevel =
+    supportedThinkingLevels.length > 1
+      ? resolveThinkingLevel(
+          supportedThinkingLevels,
+          isThinkingLevel(preferredThinking) ? preferredThinking : "medium"
+        )
+      : undefined;
+
+  const thinkingOptions = useMemo(
+    () =>
+      buildThinkingSelectOptions(
+        supportedThinkingLevels,
+        {
+          off: t("Off"),
+          minimal: t("Minimal"),
+          low: t("Low"),
+          medium: t("Medium"),
+          high: t("High"),
+          xhigh: t("Extra high"),
+          max: t("Max"),
+        },
+        t("Reasoning")
+      ),
+    [supportedThinkingLevels, t]
+  );
+
+  const handleThinkingChange = (value: string) => {
+    if (isThinkingLevel(value)) {
+      setPreferredThinking(value);
+    }
+  };
 
   const { error: listError, request: reloadChats } = useRequest(async () => {
     if (!chats) {
@@ -134,6 +184,9 @@ function Conversation({ documentId }: { documentId: string }) {
             id: chat?.id,
             model: settings.model,
             provider: settings.provider,
+            ...(activeThinkingLevel
+              ? { thinkingLevel: activeThinkingLevel }
+              : {}),
             prompt,
             messageCount,
           },
@@ -382,12 +435,12 @@ function Conversation({ documentId }: { documentId: string }) {
                 cancelOnEscape={false}
                 unstable_insertNewlineOnTouchEnter
               />
-              <Flex align="center" justify="space-between" gap={8}>
-                <ModelControls align="center" gap={6}>
+              <Flex align="flex-end" justify="space-between" gap={8}>
+                <ModelControls align="center" gap={6} wrap>
                   {modelOptions.length > 0 &&
                     settings.provider &&
                     settings.model && (
-                      <ModelSelect
+                      <CompactSelect
                         label={t("Model")}
                         labelHidden
                         aria-label={t("Model")}
@@ -402,6 +455,24 @@ function Conversation({ documentId }: { documentId: string }) {
                         nude
                       />
                     )}
+                  {thinkingOptions.length > 0 && activeThinkingLevel && (
+                    <CompactSelect
+                      label={t("Reasoning")}
+                      labelHidden
+                      aria-label={t("Reasoning")}
+                      options={thinkingOptions}
+                      disabled={busy || !!run}
+                      value={activeThinkingLevel}
+                      displayValue={(option) =>
+                        option?.value === "off"
+                          ? t("Reasoning: off")
+                          : option?.label
+                      }
+                      onChange={handleThinkingChange}
+                      short
+                      nude
+                    />
+                  )}
                   <SettingsLink to={settingsPath("ai")}>
                     {t("Settings")}
                   </SettingsLink>
@@ -456,9 +527,10 @@ const ChatSelect = styled.select`
 const ModelControls = styled(Flex)`
   flex: 1;
   min-width: 0;
+  row-gap: 4px;
 `;
 
-const ModelSelect = styled(InputSelect)`
+const CompactSelect = styled(InputSelect)`
   color: ${s("textSecondary")};
   font-weight: 500;
   font-size: 12px;
