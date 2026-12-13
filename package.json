@@ -53,6 +53,10 @@
     "> 0.25%, not dead"
   ],
   "dependencies": {
+    "@assistant-ui/react": "0.15.38",
+    "@assistant-ui/react-pi": "0.0.35",
+    "@assistant-ui/store": "^0.3",
+    "@assistant-ui/tap": "^0.9",
     "@aws-sdk/client-s3": "^3.1184.0",
     "@aws-sdk/cloudfront-signer": "^3.1177.0",
     "@aws-sdk/lib-storage": "^3.1184.0",
@@ -68,6 +72,9 @@
     "@dnd-kit/modifiers": "^9.0.0",
     "@dnd-kit/sortable": "^10.0.0",
     "@dotenvx/dotenvx": "^1.75.1",
+    "@earendil-works/pi-ai": "1.8.0",
+    "@earendil-works/pi-coding-agent": "1.8.0",
+    "@earendil-works/pi-schema": "1.8.0",
     "@emoji-mart/data": "^1.2.1",
     "@emotion/is-prop-valid": "^1.4.0",
     "@fast-csv/parse": "^5.0.8",

@@ -105,7 +105,7 @@ function DataLoader({ match, children }: Props) {
     [document?.id]
   );
 
-  useDocumentSidebar();
+  useDocumentSidebar(document);
 
   React.useEffect(() => {
     preloadEditor();

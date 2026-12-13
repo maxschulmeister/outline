@@ -994,6 +994,28 @@ describe("update_document", () => {
     expect(document.text).toContain("Updated content");
   });
 
+  it("rejects a patch based on a superseded revision even if the excerpt still matches", async () => {
+    const { user, accessToken } = await buildOAuthUser();
+    const document = await buildDocument({
+      teamId: user.teamId,
+      userId: user.id,
+      text: "First draft.",
+    });
+    const lastRevision = document.revisionCount;
+    await document.update({ title: "Revised" });
+
+    const res = await callMcpTool(server, accessToken, "update_document", {
+      id: document.id,
+      editMode: "patch",
+      findText: "draft",
+      text: "proposal",
+      lastRevision,
+    });
+    expect(res?.result?.isError).toBe(true);
+    await document.reload();
+    expect(document.text).toBe("First draft.");
+  });
+
   it("does not return content when patching by default", async () => {
     const { user, accessToken } = await buildOAuthUser();
     const collection = await buildCollection({

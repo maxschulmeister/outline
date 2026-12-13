@@ -1,3 +1,7 @@
+export { AgentChat } from "plugins/agents/server/AgentChat";
+
+export { AgentCredential } from "plugins/agents/server/AgentCredential";
+
 export { default as ApiKey } from "./ApiKey";
 
 export { default as Attachment } from "./Attachment";

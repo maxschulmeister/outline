@@ -1,0 +1,131 @@
+import {
+  models,
+  providerLabel,
+  type AgentSettings,
+  type ApiKeyProviderInfo,
+  type ModelOption,
+  type Provider,
+} from "../shared/types";
+
+export interface ProviderModelGroup {
+  provider: Provider;
+  label: string;
+  models: ModelOption[];
+}
+
+const fallbackApiKeyProviders: ApiKeyProviderInfo[] = [
+  { id: "anthropic", name: "Anthropic", defaultModel: models.anthropic[0] },
+  { id: "openai", name: "OpenAI", defaultModel: models.openai[0] },
+];
+
+/**
+ * Returns the list of API-key providers supported by the server.
+ *
+ * @param settings the loaded agent settings.
+ * @returns supported API-key providers in display order.
+ */
+export function getApiKeyProviders(
+  settings: AgentSettings
+): ApiKeyProviderInfo[] {
+  return settings.apiKeyProviders?.length
+    ? settings.apiKeyProviders
+    : fallbackApiKeyProviders;
+}
+
+/**
+ * Returns the selectable models for a single provider from current settings.
+ *
+ * @param provider the provider identifier.
+ * @param settings the loaded agent settings.
+ * @returns the selectable model options for that provider.
+ */
+export function getProviderModels(
+  provider: Provider,
+  settings: AgentSettings
+): ModelOption[] {
+  if (provider === "chatgpt") {
+    return settings.chatgpt?.models ?? [];
+  }
+  if (provider === "claude") {
+    return settings.claude?.models ?? [];
+  }
+  if (provider === "antigravity") {
+    return settings.antigravity?.models ?? [];
+  }
+  const dynamic = settings.providerModels?.[provider];
+  if (dynamic?.length) {
+    return dynamic;
+  }
+  if (provider === "anthropic" || provider === "openai") {
+    return models[provider].map((value) => ({ value, label: value }));
+  }
+  return [];
+}
+
+/**
+ * Groups available models across all connected providers for selection menus.
+ *
+ * @param settings the loaded agent settings.
+ * @returns non-empty provider model groups in connection order.
+ */
+export function getConnectedModelGroups(
+  settings: AgentSettings
+): ProviderModelGroup[] {
+  const groups: ProviderModelGroup[] = [];
+  for (const provider of settings.connected) {
+    const base = getProviderModels(provider, settings);
+    const items = [...base];
+    if (
+      settings.provider === provider &&
+      settings.model &&
+      !items.some((item) => item.value === settings.model)
+    ) {
+      items.unshift({ value: settings.model, label: settings.model });
+    }
+    if (items.length > 0) {
+      groups.push({
+        provider,
+        label: providerLabel(provider, settings.apiKeyProviders),
+        models: items,
+      });
+    }
+  }
+  return groups;
+}
+
+/**
+ * Encodes a provider and model ID into a single select option value.
+ *
+ * @param provider the provider identifier.
+ * @param model the model identifier.
+ * @returns the encoded option value.
+ */
+export function encodeModelSelection(
+  provider: Provider,
+  model: string
+): string {
+  return `${provider}:${model}`;
+}
+
+/**
+ * Decodes a combined provider and model select value.
+ *
+ * @param value the encoded option value.
+ * @returns the parsed provider and model, or undefined if invalid.
+ */
+export function decodeModelSelection(
+  value: string
+): { provider: Provider; model: string } | undefined {
+  const separator = value.indexOf(":");
+  if (separator <= 0) {
+    return undefined;
+  }
+  const provider = value.slice(0, separator);
+  const model = value.slice(separator + 1);
+  if (!model || !providerSlugPattern.test(provider)) {
+    return undefined;
+  }
+  return { provider, model };
+}
+
+const providerSlugPattern = /^[a-z0-9-]+$/;

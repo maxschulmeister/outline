@@ -8,6 +8,7 @@ import type {
   MentionType,
   PlanFeature,
 } from "@shared/types";
+import type Document from "~/models/Document";
 import type Integration from "~/models/Integration";
 import type Team from "~/models/Team";
 import type User from "~/models/User";
@@ -20,6 +21,8 @@ import isCloudHosted from "./isCloudHosted";
  * The different types of client plugins that can be registered.
  */
 export enum Hook {
+  DocumentSidebar = "documentSidebar",
+  AISettings = "aiSettings",
   Settings = "settings",
   Imports = "imports",
   Icon = "icon",
@@ -31,6 +34,13 @@ export enum Hook {
  * A map of plugin types to their values, each plugin type has a different shape of value.
  */
 export type PluginValueMap = {
+  [Hook.DocumentSidebar]: {
+    /** The icon displayed alongside the plugin name in the document meta. */
+    icon: React.ElementType;
+    /** The sidebar panel for the document in the current pane. */
+    component: React.ComponentType<{ document: Document }>;
+  };
+  [Hook.AISettings]: React.ComponentType;
   [Hook.Settings]: {
     /** The group in settings sidebar this plugin belongs to. */
     group: string;

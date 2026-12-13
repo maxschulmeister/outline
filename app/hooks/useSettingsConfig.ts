@@ -192,7 +192,8 @@ const useSettingsConfig = () => {
         path: settingsPath("ai"),
         component: AI.Component,
         preload: AI.preload,
-        enabled: can.update,
+        enabled:
+          can.update || PluginManager.getHooks(Hook.AISettings).length > 0,
         group: t("Workspace"),
         icon: SparklesIcon,
       },

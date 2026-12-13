@@ -1,5 +1,11 @@
 import { Op } from "sequelize";
+import { cancelPendingAntigravityLogin } from "plugins/agents/server/antigravity";
+import { closeCallbackRedirector } from "plugins/agents/server/claude";
+import { removeLocalAgentDir } from "plugins/agents/server/piExtensions";
+import Logger from "@server/logging/Logger";
 import {
+  AgentChat,
+  AgentCredential,
   ApiKey,
   Collection,
   Document,
@@ -45,6 +51,11 @@ export default class UserDeletedProcessor extends BaseProcessor {
         },
         transaction,
       });
+      await AgentCredential.destroy({
+        where: { userId: event.userId },
+        transaction,
+      });
+      await AgentChat.destroy({ where: { userId: event.userId }, transaction });
       await ApiKey.destroy({
         where: {
           userId: event.userId,
@@ -122,5 +133,19 @@ export default class UserDeletedProcessor extends BaseProcessor {
         }
       );
     });
+
+    try {
+      cancelPendingAntigravityLogin(event.userId);
+      closeCallbackRedirector(event.userId);
+      removeLocalAgentDir(event.userId);
+    } catch (err) {
+      Logger.error(
+        "Failed to remove deleted user's local agent profile",
+        err instanceof Error ? err : new Error(String(err)),
+        {
+          userId: event.userId,
+        }
+      );
+    }
   }
 }

@@ -1,0 +1,650 @@
+import { Provider } from "mobx-react";
+import { act, Activity, Suspense } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { MemoryRouter } from "react-router-dom";
+import { ThemeProvider } from "styled-components";
+import { light } from "@shared/styles/theme";
+import { AgentPanel } from "plugins/agents/client/AgentPanel";
+import "plugins/agents/client";
+import SettingsRoutes from "~/routes/settings";
+import { ActionContextProvider } from "~/hooks/useActionContext";
+import stores from "~/stores";
+import { client } from "~/utils/ApiClient";
+
+const policy = vi.hoisted(() => ({ update: false }));
+vi.mock("~/hooks/usePolicy", () => ({ default: () => policy }));
+vi.mock("~/hooks/useCurrentTeam", () => ({
+  default: () => ({ getPreference: () => true }),
+}));
+vi.mock("~/hooks/useCurrentUser", () => ({ default: () => ({}) }));
+vi.mock("./components/SidebarLayout", () => ({
+  default: ({ children }: React.PropsWithChildren) => children,
+}));
+vi.mock("~/components/Scene", () => ({
+  default: ({ children }: React.PropsWithChildren) => children,
+}));
+vi.mock("~/hooks/useMobile", () => ({ default: () => false }));
+
+const settings = {
+  enabled: true,
+  canConnectChatGPT: true,
+  connected: ["anthropic"],
+  provider: "anthropic",
+  model: "claude-sonnet-4-6",
+};
+const chat = {
+  id: "chat",
+  title: "Edit",
+  messages: [
+    { role: "user", content: "Edit", timestamp: 1 },
+    {
+      role: "assistant",
+      content: [{ type: "text", text: "![image](https://example.com/image)" }],
+      stopReason: "stop",
+      timestamp: 2,
+    },
+  ],
+  patch: { findText: "First\n  line", text: "New line" },
+};
+
+describe("Agents", () => {
+  const doc = stores.documents.add({ id: "doc" });
+  let root: Root;
+  let container: HTMLDivElement;
+
+  beforeEach(() => {
+    vi.spyOn(stores.integrations.fetchAll, "ifNeeded").mockResolvedValue(
+      undefined
+    );
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    vi.stubGlobal("matchMedia", () => ({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe = vi.fn();
+        unobserve = vi.fn();
+        disconnect = vi.fn();
+      }
+    );
+    container = document.body.appendChild(document.createElement("div"));
+    root = createRoot(container);
+    vi.mocked(client.post).mockImplementation(async (path) => ({
+      data: path === "/agents.list" ? [] : settings,
+    }));
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+  });
+
+  const render = async (
+    mode: "visible" | "hidden" = "visible",
+    account = false
+  ) => {
+    await act(async () => {
+      root.render(
+        <Provider rootStore={stores}>
+          <MemoryRouter initialEntries={["/settings/ai"]}>
+            <ActionContextProvider>
+              <ThemeProvider theme={light}>
+                <Activity mode={mode}>
+                  {account ? (
+                    <Suspense>
+                      <SettingsRoutes />
+                    </Suspense>
+                  ) : (
+                    <AgentPanel document={doc} />
+                  )}
+                </Activity>
+              </ThemeProvider>
+            </ActionContextProvider>
+          </MemoryRouter>
+        </Provider>
+      );
+    });
+    if (account) {
+      await act(() => vi.dynamicImportSettled());
+      await act(() => vi.dynamicImportSettled());
+    }
+  };
+
+  const getButton = (name: string) => {
+    const button = [...container.querySelectorAll("button")].find(
+      (element) =>
+        (element.getAttribute("aria-label") || element.textContent) === name
+    );
+    if (!button) {
+      throw new Error(`Missing button: ${name}`);
+    }
+    return button;
+  };
+
+  const click = (name: string) =>
+    act(async () => {
+      const button = getButton(name);
+      expect(button.disabled).toBe(false);
+      button.click();
+    });
+
+  const type = (value: string) =>
+    act(() => {
+      const input = container.querySelector("textarea");
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value"
+      )?.set?.call(input, value);
+      input?.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+  it("keeps drafts and running replies across panel switches and requires explicit approval of the exact edit", async () => {
+    document.cookie = "csrfToken=token";
+    const stream = new TransformStream();
+    const writer = stream.writable.getWriter();
+    const fetch = vi.fn().mockResolvedValue(new Response(stream.readable));
+    vi.stubGlobal("fetch", fetch);
+    await render();
+    expect(container.querySelector("a")?.getAttribute("href")).toBe(
+      "/settings/ai"
+    );
+    type("Edit");
+    await render("hidden");
+    await render();
+    expect(container.querySelector("textarea")?.value).toBe("Edit");
+    await click("Send");
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/agents.send",
+      expect.objectContaining({
+        credentials: "same-origin",
+        body: expect.any(String),
+      })
+    );
+    const request = fetch.mock.calls[0][1];
+    expect(new Headers(request.headers).get("x-csrf-token")).toBe("token");
+    expect(JSON.parse(request.body)).toEqual({
+      documentId: doc.id,
+      prompt: "Edit",
+      provider: settings.provider,
+      model: settings.model,
+      messageCount: 0,
+    });
+    const bytes = new TextEncoder().encode('{"delta":"Café"}\n');
+    await act(async () => {
+      await writer.write(bytes.slice(0, -4));
+      await writer.write(bytes.slice(-4));
+    });
+    expect(container.textContent).toContain("Café");
+    type("Next question");
+    await render("hidden");
+    expect(request.signal.aborted).toBe(false);
+    await act(async () => {
+      await writer.write(
+        new TextEncoder().encode(`${JSON.stringify({ chat })}\n`)
+      );
+      await writer.close();
+    });
+    await render();
+    expect(container.querySelector("textarea")?.value).toBe("Next question");
+    expect(container.textContent).toContain("![image]");
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.textContent).toContain(chat.patch.findText);
+    expect(container.textContent).toContain(chat.patch.text);
+    expect(client.post).not.toHaveBeenCalledWith(
+      "/agents.apply",
+      expect.anything()
+    );
+    vi.mocked(client.post).mockResolvedValueOnce({
+      data: { ...chat, patch: undefined },
+    });
+    await click("Apply edit");
+    expect(client.post).toHaveBeenCalledWith("/agents.apply", {
+      id: chat.id,
+      messageCount: 2,
+    });
+    expect(container.textContent).not.toContain(chat.patch.findText);
+  });
+
+  it("restores the prompt on cancellation and reports stream errors without saving a partial reply", async () => {
+    const fetch = vi
+      .fn<typeof window.fetch>()
+      .mockImplementationOnce(
+        (_url, init) =>
+          new Promise((_resolve, reject) =>
+            init?.signal?.addEventListener("abort", () =>
+              reject(new Error("Aborted"))
+            )
+          )
+      )
+      .mockResolvedValueOnce(
+        new Response('{"delta":"Partial"}\n{"error":"Provider failed"}\n')
+      );
+    vi.stubGlobal("fetch", fetch);
+    await render();
+    type("Question");
+    await click("Send");
+    await click("Stop");
+    expect(fetch.mock.calls[0][1]?.signal?.aborted).toBe(true);
+    expect(container.querySelector("textarea")?.value).toBe("Question");
+    await click("Send");
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "Provider failed"
+    );
+    expect(container.textContent).not.toContain("Partial");
+  });
+
+  it("resumes a saved chat, sends its version, and confirms deletion before starting fresh", async () => {
+    const fetch = vi
+      .fn<typeof window.fetch>()
+      .mockResolvedValue(
+        Response.json({ message: "Start a new chat." }, { status: 400 })
+      );
+    vi.stubGlobal("fetch", fetch);
+    vi.mocked(client.post).mockImplementation(async (path) => {
+      switch (path) {
+        case "/agents.list":
+          return { data: [{ id: chat.id, title: chat.title }] };
+        case "/agents.info":
+          return { data: chat };
+        case "/agents.delete":
+          return { success: true };
+        default:
+          return { data: settings };
+      }
+    });
+    await render();
+    expect(client.post).toHaveBeenCalledWith("/agents.list", {
+      documentId: doc.id,
+    });
+    await act(async () => {
+      const select = container.querySelector("select");
+      if (!select) {
+        throw new Error("Missing chat list");
+      }
+      select.value = chat.id;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(client.post).toHaveBeenCalledWith("/agents.info", { id: chat.id });
+    expect(container.textContent).toContain(chat.patch.findText);
+    type("Continue");
+    await click("Send");
+    const body = fetch.mock.calls[0][1]?.body;
+    assert(typeof body === "string");
+    expect(JSON.parse(body)).toEqual({
+      documentId: doc.id,
+      id: chat.id,
+      messageCount: 2,
+      provider: settings.provider,
+      prompt: "Continue",
+      model: settings.model,
+    });
+    expect(container.textContent).toContain("Start a new chat.");
+    await click("Delete chat");
+    expect(client.post).not.toHaveBeenCalledWith(
+      "/agents.delete",
+      expect.anything()
+    );
+    expect(getButton("Send").disabled).toBe(true);
+    await click("Delete");
+    expect(client.post).toHaveBeenCalledWith("/agents.delete", { id: chat.id });
+    expect(container.textContent).not.toContain(chat.patch.findText);
+    expect(container.querySelector("textarea")?.value).toBe("");
+  });
+
+  it.each([false, true])(
+    "shows personal providers in AI and restricts workspace controls (admin: %s)",
+    async (admin) => {
+      policy.update = admin;
+      await render("visible", true);
+      expect(container.textContent).toContain("Anthropic");
+      expect(container.textContent?.includes("MCP server")).toBe(admin);
+      expect(container.textContent?.includes("AI answers")).toBe(admin);
+    }
+  );
+
+  it("offers ChatGPT separately from API keys and reports a failed authorization start", async () => {
+    await render("visible", true);
+    vi.mocked(client.post).mockRejectedValueOnce(new Error("Cannot connect"));
+    await click("Continue with ChatGPT");
+    expect(client.post).toHaveBeenLastCalledWith("/agents.connect", {});
+    expect(container.textContent).toContain("Cannot connect");
+  });
+
+  it("offers Claude, ChatGPT, and Antigravity login in AI settings", async () => {
+    const localSettings = {
+      ...settings,
+      canConnectClaude: true,
+      canConnectAntigravity: true,
+    };
+    vi.mocked(client.post).mockImplementation(async (path) => {
+      if (path === "/agents.connect") {
+        return {
+          data: {
+            url: "https://accounts.google.com/o/oauth2/v2/auth?client_id=test",
+            pending: true,
+          },
+        };
+      }
+      return { data: localSettings };
+    });
+    const open = vi.fn();
+    vi.stubGlobal("open", open);
+
+    await render("visible", true);
+    expect(getButton("Continue with Claude")).toBeTruthy();
+    expect(getButton("Continue with ChatGPT")).toBeTruthy();
+    expect(getButton("Continue with Google")).toBeTruthy();
+
+    await click("Continue with Google");
+    expect(client.post).toHaveBeenCalledWith("/agents.connect", {
+      provider: "antigravity",
+    });
+    expect(open).toHaveBeenCalledWith(
+      "https://accounts.google.com/o/oauth2/v2/auth?client_id=test",
+      "_blank",
+      "noopener,noreferrer"
+    );
+    expect(container.textContent).toContain("Waiting for Google sign-in…");
+    expect(container.textContent).toContain("Open Google sign-in");
+  });
+
+  it("installs npm/git Pi extensions, uploads files, removes extensions, and completes VPS manual OAuth", async () => {
+    let currentSettings: {
+      enabled: boolean;
+      canConnectChatGPT: boolean;
+      canConnectClaude: boolean;
+      connected: string[];
+      provider: string;
+      model: string;
+      canConfigureExtensions: boolean;
+      extensions: {
+        id: string;
+        kind: "file" | "npm" | "git";
+        name: string;
+        source: string;
+      }[];
+      canConnectAntigravity?: boolean;
+      claude?: { models: { value: string; label: string }[] };
+    } = {
+      ...settings,
+      canConnectClaude: true,
+      canConfigureExtensions: true,
+      extensions: [],
+    };
+    const open = vi.fn();
+    vi.stubGlobal("open", open);
+
+    vi.mocked(client.post).mockImplementation(async (path, body) => {
+      if (
+        path === "/agents.extensions.install" &&
+        typeof body === "object" &&
+        body !== null &&
+        "source" in body &&
+        typeof body.source === "string"
+      ) {
+        currentSettings = {
+          ...currentSettings,
+          extensions: [
+            ...currentSettings.extensions,
+            {
+              id: `npm:${body.source}`,
+              kind: "npm",
+              name: "pi-antigravity-acp-provider",
+              source: body.source,
+            },
+          ],
+          canConnectAntigravity: true,
+        };
+      }
+      if (path === "/agents.extensions.upload" && body instanceof FormData) {
+        currentSettings = {
+          ...currentSettings,
+          extensions: [
+            ...currentSettings.extensions,
+            {
+              id: "file:web.ts",
+              kind: "file",
+              name: "web.ts",
+              source: "web.ts",
+            },
+          ],
+        };
+      }
+      if (
+        path === "/agents.extensions.remove" &&
+        typeof body === "object" &&
+        body !== null &&
+        "id" in body &&
+        typeof body.id === "string"
+      ) {
+        const next = currentSettings.extensions.filter(
+          (entry) => entry.id !== body.id
+        );
+        currentSettings = {
+          ...currentSettings,
+          extensions: next,
+          canConnectAntigravity: next.some(
+            (entry) => entry.name === "pi-antigravity-acp-provider"
+          )
+            ? true
+            : undefined,
+        };
+      }
+      if (path === "/agents.connect") {
+        return {
+          data: {
+            url: "https://claude.ai/oauth/authorize?state=vps-state",
+            manual: true,
+          },
+        };
+      }
+      if (path === "/agents.connect.complete") {
+        currentSettings = {
+          ...currentSettings,
+          connected: [...currentSettings.connected, "claude"],
+          claude: {
+            models: [
+              { value: "claude-sonnet-4-6", label: "claude-sonnet-4-6" },
+            ],
+          },
+        };
+      }
+      return { data: currentSettings };
+    });
+
+    await render("visible", true);
+    expect(container.textContent).toContain("Pi extensions");
+    expect(container.textContent).toContain(
+      "builtin:mcp, builtin:codemode, builtin:tool-search"
+    );
+    expect(container.textContent).not.toContain("Continue with Google");
+
+    const sourceInput = container.querySelector<HTMLInputElement>(
+      "#pi-extension-source"
+    );
+    if (!sourceInput) {
+      throw new Error("Missing extension source input");
+    }
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )?.set?.call(sourceInput, "npm:pi-antigravity-acp-provider");
+      sourceInput.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click("Install");
+    expect(client.post).toHaveBeenCalledWith("/agents.extensions.install", {
+      source: "npm:pi-antigravity-acp-provider",
+    });
+    expect(sourceInput.value).toBe("");
+    expect(container.textContent).toContain("pi-antigravity-acp-provider");
+    expect(getButton("Continue with Google")).toBeTruthy();
+
+    const fileInput =
+      container.querySelector<HTMLInputElement>("#pi-extension-file");
+    if (!fileInput) {
+      throw new Error("Missing extension file input");
+    }
+    const file = new File(["export default () => {};\n"], "web.ts", {
+      type: "text/plain",
+    });
+    await act(async () => {
+      Object.defineProperty(fileInput, "files", {
+        value: [file],
+        configurable: true,
+      });
+      fileInput.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(client.post).toHaveBeenCalledWith(
+      "/agents.extensions.upload",
+      expect.any(FormData)
+    );
+    expect(container.textContent).toContain("web.ts");
+
+    await click("Remove pi-antigravity-acp-provider");
+    expect(client.post).toHaveBeenCalledWith("/agents.extensions.remove", {
+      id: "npm:npm:pi-antigravity-acp-provider",
+    });
+    expect(container.textContent).not.toContain("Continue with Google");
+
+    // Manual VPS OAuth completion for Claude.
+    await click("Continue with Claude");
+    expect(open).toHaveBeenCalledWith(
+      "https://claude.ai/oauth/authorize?state=vps-state",
+      "_blank",
+      "noopener,noreferrer"
+    );
+    const callbackInput = container.querySelector<HTMLInputElement>(
+      "#claude-oauth-callback"
+    );
+    if (!callbackInput) {
+      throw new Error("Missing manual OAuth callback input");
+    }
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )?.set?.call(callbackInput, "code123#vps-state");
+      callbackInput.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click("Complete sign-in");
+    expect(client.post).toHaveBeenCalledWith("/agents.connect.complete", {
+      provider: "claude",
+      input: "code123#vps-state",
+    });
+  });
+
+  it("connects a personal key, clears the password field and disconnects without resending the key", async () => {
+    const empty = { ...settings, connected: [], provider: null, model: null };
+    vi.mocked(client.post).mockResolvedValueOnce({ data: empty });
+    await render("visible", true);
+    const input = container.querySelector<HTMLInputElement>(
+      'input[type="password"]'
+    );
+    if (!input) {
+      throw new Error("Missing API key input");
+    }
+    input.value = "sk-ant-api-example123456";
+    await click("Connect");
+    expect(client.post).toHaveBeenLastCalledWith("/agents.configure", {
+      provider: "anthropic",
+      model: settings.model,
+      apiKey: "sk-ant-api-example123456",
+    });
+    expect(container.contains(input)).toBe(false);
+    vi.mocked(client.post).mockResolvedValueOnce({ data: empty });
+    await click("Disconnect");
+    expect(client.post).toHaveBeenLastCalledWith("/agents.configure", {
+      provider: "anthropic",
+      disconnect: true,
+    });
+    expect(
+      container.querySelector<HTMLInputElement>('input[type="password"]')?.value
+    ).toBe("");
+  });
+
+  it("switches models inline in the agent panel", async () => {
+    const initial = {
+      ...settings,
+      connected: ["chatgpt"],
+      provider: "chatgpt",
+      model: "gpt-6.1-sol",
+      chatgpt: {
+        email: "me@example.com",
+        models: [
+          { value: "gpt-6.1-sol", label: "GPT-6.1-Sol" },
+          { value: "gpt-6.3-astra", label: "GPT-6.3-Astra" },
+        ],
+      },
+    };
+    const updated = { ...initial, model: "gpt-6.3-astra" };
+    vi.mocked(client.post).mockImplementation(async (path) => {
+      if (path === "/agents.list") {
+        return { data: [] };
+      }
+      if (path === "/agents.configure") {
+        return { data: updated };
+      }
+      return { data: initial };
+    });
+
+    await render();
+    const select = container.querySelector<HTMLSelectElement>(
+      'select[aria-label="Model"]'
+    );
+    if (!select) {
+      throw new Error("Missing model selector");
+    }
+    expect(select.value).toBe("chatgpt:gpt-6.1-sol");
+
+    await act(async () => {
+      select.value = "chatgpt:gpt-6.3-astra";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(client.post).toHaveBeenCalledWith("/agents.configure", {
+      provider: "chatgpt",
+      model: "gpt-6.3-astra",
+    });
+    expect(select.value).toBe("chatgpt:gpt-6.3-astra");
+  });
+
+  it("refreshes ChatGPT models in AI settings", async () => {
+    const connected = {
+      ...settings,
+      connected: ["chatgpt"],
+      provider: "chatgpt",
+      model: "gpt-6.1-sol",
+      chatgpt: {
+        email: "me@example.com",
+        models: [{ value: "gpt-6.1-sol", label: "GPT-6.1-Sol" }],
+      },
+    };
+    const refreshed = {
+      ...connected,
+      chatgpt: {
+        email: "me@example.com",
+        models: [
+          { value: "gpt-6.3-astra", label: "GPT-6.3-Astra" },
+          { value: "gpt-6.1-sol", label: "GPT-6.1-Sol" },
+        ],
+      },
+    };
+    vi.mocked(client.post).mockImplementation(async (path) => {
+      if (path === "/agents.models.refresh") {
+        return { data: refreshed };
+      }
+      return { data: connected };
+    });
+
+    await render("visible", true);
+    expect(container.textContent).toContain("me@example.com");
+    expect(container.textContent).not.toContain("Using ChatGPT");
+    await click("Refresh models");
+    expect(client.post).toHaveBeenCalledWith("/agents.models.refresh", {});
+  });
+});

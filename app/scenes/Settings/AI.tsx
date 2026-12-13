@@ -9,6 +9,8 @@ import Heading from "~/components/Heading";
 import Scene from "~/components/Scene";
 import Switch from "~/components/Switch";
 import Text from "~/components/Text";
+import usePolicy from "~/hooks/usePolicy";
+import { Hook, PluginManager } from "~/utils/PluginManager";
 import useCurrentTeam from "~/hooks/useCurrentTeam";
 import SettingRow from "./components/SettingRow";
 import { SettingsSection } from "./components/SettingsSection";
@@ -19,6 +21,21 @@ import NudeButton from "~/components/NudeButton";
 import { useTheme } from "styled-components";
 
 function AI() {
+  const { t } = useTranslation();
+  const can = usePolicy(useCurrentTeam());
+
+  return (
+    <Scene title={t("AI")} icon={<SparklesIcon />}>
+      <Heading>{t("AI")}</Heading>
+      {PluginManager.getHooks(Hook.AISettings).map(({ id, value: Section }) => (
+        <Section key={id} />
+      ))}
+      {can.update && <WorkspaceSettings />}
+    </Scene>
+  );
+}
+
+const WorkspaceSettings = observer(function WorkspaceSettings() {
   const { t } = useTranslation();
   const team = useCurrentTeam();
   const theme = useTheme();
@@ -50,8 +67,7 @@ function AI() {
   const mcpEndpoint = window.location.origin + "/mcp";
 
   return (
-    <Scene title={t("AI")} icon={<SparklesIcon />}>
-      <Heading>{t("AI")}</Heading>
+    <>
       <Text as="p" type="secondary">
         <Trans>Control how AI features are used in the workspace.</Trans>
       </Text>
@@ -152,8 +168,8 @@ function AI() {
           <Switch disabled />
         </SettingRow>
       </SettingsSection>
-    </Scene>
+    </>
   );
-}
+});
 
 export default observer(AI);

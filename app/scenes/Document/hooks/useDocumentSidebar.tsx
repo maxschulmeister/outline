@@ -10,6 +10,8 @@ import PlaceholderText from "~/components/PlaceholderText";
 import { useSplitView } from "~/components/SplitView/context";
 import useMobile from "~/hooks/useMobile";
 import useStores from "~/hooks/useStores";
+import type Document from "~/models/Document";
+import { Hook, PluginManager } from "~/utils/PluginManager";
 import lazyWithRetry from "@shared/utils/lazyWithRetry";
 import {
   documentPath,
@@ -29,6 +31,7 @@ export const DocumentHistory = lazyWithRetry(
 );
 
 interface DocumentSidebarContentProps {
+  document: Document | undefined;
   skipInitialAnimation?: boolean;
 }
 
@@ -39,6 +42,7 @@ interface DocumentSidebarContentProps {
  * animation.
  */
 const DocumentSidebarContent = observer(function DocumentSidebarContent({
+  document,
   skipInitialAnimation,
 }: DocumentSidebarContentProps) {
   const { ui } = useStores();
@@ -60,7 +64,7 @@ const DocumentSidebarContent = observer(function DocumentSidebarContent({
     </SidebarLayout>
   );
 
-  // Both panels stay mounted so that switching between them keeps their state
+  // Panels stay mounted so that switching between them keeps their state
   // and does not re-suspend on the lazy chunk. Effects, and with them the MobX
   // reactions of observer components, are disposed while a panel is hidden.
   const inner = (
@@ -75,6 +79,19 @@ const DocumentSidebarContent = observer(function DocumentSidebarContent({
           <DocumentHistory />
         </React.Suspense>
       </React.Activity>
+      {document &&
+        PluginManager.getHooks(Hook.DocumentSidebar).map(
+          ({ id, value: { component: Panel } }) => (
+            <React.Activity
+              key={`${id}:${document.id}`}
+              mode={visiblePanel === `plugin:${id}` ? "visible" : "hidden"}
+            >
+              <React.Suspense fallback={fallback}>
+                <Panel document={document} />
+              </React.Suspense>
+            </React.Activity>
+          )
+        )}
     </Route>
   );
 
@@ -100,9 +117,11 @@ const DocumentSidebarContent = observer(function DocumentSidebarContent({
  *
  * In a split view the sidebar state and content are tracked per pane, so each
  * pane opens and closes panels for its own document independently.
+ *
+ * @param document the document loaded in this pane, if available.
  */
-export default function useDocumentSidebar() {
-  const { ui, documents } = useStores();
+export default function useDocumentSidebar(document: Document | undefined) {
+  const { ui } = useStores();
   const location = useLocation();
   const paneHistory = useHistory();
   const { pane } = useSplitView();
@@ -111,11 +130,20 @@ export default function useDocumentSidebar() {
     path: matchDocumentHistory,
   });
   const panel = ui.getRightSidebar(pane);
+
   // A history panel outside of a history route is closed by the effect below,
   // so it is treated as closed here – otherwise the sidebar renders open for a
   // frame and then animates away again. A history route is open before the
   // effect sets the panel, so that loading one does not animate the sidebar in.
-  const isOpen = isHistoryRoute || (panel !== null && panel !== "history");
+  // A persisted plugin panel may no longer be registered.
+  const isOpen =
+    isHistoryRoute ||
+    panel === "comments" ||
+    (!!document &&
+      panel !== null &&
+      PluginManager.getHooks(Hook.DocumentSidebar).some(
+        ({ id }) => panel === `plugin:${id}`
+      ));
   const wasOpenRef = React.useRef(isOpen);
 
   React.useEffect(() => {
@@ -132,42 +160,28 @@ export default function useDocumentSidebar() {
   // the panel in the effect above within the same commit, is not mistaken
   // for the panel having switched away.
   React.useEffect(() => {
-    if (isHistoryRoute && ui.getRightSidebar(pane) !== "history") {
-      const slugMatch = matchPath<{ documentSlug: string }>(location.pathname, {
-        path: `/doc/${matchDocumentSlug}`,
+    if (document && isHistoryRoute && ui.getRightSidebar(pane) !== "history") {
+      paneHistory.push({
+        pathname: documentPath(document),
+        state: location.state,
       });
-      const document = slugMatch
-        ? documents.get(slugMatch.params.documentSlug)
-        : undefined;
-      if (document) {
-        paneHistory.push({
-          pathname: documentPath(document),
-          state: location.state,
-        });
-      }
     }
-  }, [
-    panel,
-    isHistoryRoute,
-    location.pathname,
-    location.state,
-    documents,
-    paneHistory,
-    ui,
-    pane,
-  ]);
+  }, [panel, isHistoryRoute, location.state, document, paneHistory, ui, pane]);
 
   // A layout effect, so that a sidebar open on load is in the first paint.
   React.useLayoutEffect(() => {
     if (isOpen) {
       setSidebar(
-        <DocumentSidebarContent skipInitialAnimation={wasOpenRef.current} />
+        <DocumentSidebarContent
+          document={document}
+          skipInitialAnimation={wasOpenRef.current}
+        />
       );
     } else {
       setSidebar(null);
     }
     wasOpenRef.current = isOpen;
-  }, [isOpen, setSidebar]);
+  }, [document, isOpen, setSidebar]);
 
   // A layout effect, so that it runs before the setup of a replacement instance.
   React.useLayoutEffect(

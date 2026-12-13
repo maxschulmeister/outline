@@ -1,0 +1,88 @@
+// @vitest-isolate true
+import childProcess, { ChildProcess } from "node:child_process";
+import type { AgentInput } from "../shared/types";
+import { runAgent } from "./runner";
+
+afterEach(() => vi.restoreAllMocks());
+
+const input: AgentInput = {
+  provider: "anthropic",
+  model: "claude-sonnet-4-6",
+  apiKey: "secret",
+  document: "Hello",
+  history: [],
+  prompt: "Summarize",
+  editable: false,
+};
+
+function stubWorker() {
+  const child = new ChildProcess();
+  const send = vi.fn(() => true);
+  child.send = send;
+  const kill = vi.spyOn(child, "kill").mockReturnValue(true);
+  const fork = vi.spyOn(childProcess, "fork").mockReturnValue(child);
+  return { child, send, kill, fork };
+}
+
+it("runs a cancellable, time-limited worker without inheriting secrets or Node flags", async () => {
+  const { child, send, fork } = stubWorker();
+  const controller = new AbortController();
+  const onText = vi.fn();
+  const pending = runAgent(input, controller.signal, onText);
+  const [, , options] = fork.mock.calls[0];
+  expect(options).toMatchObject({
+    signal: controller.signal,
+    killSignal: "SIGKILL",
+    stdio: ["ignore", "ignore", "ignore", "ipc"],
+  });
+  expect(options?.timeout).toBeGreaterThan(0);
+  expect(options?.execArgv).toEqual(["--conditions=import"]);
+  expect(Object.keys(options?.env ?? {})).toEqual([
+    "HOME",
+    "PI_CODING_AGENT_DIR",
+  ]);
+  expect(send).toHaveBeenCalledWith(input);
+  child.emit("message", "Hello");
+  expect(onText).toHaveBeenCalledWith("Hello");
+  controller.abort();
+  child.emit("error", new Error("secret"));
+  await expect(pending).rejects.toThrow("Agent failed");
+  child.emit("message", "Late chunk");
+  expect(onText).toHaveBeenCalledOnce();
+});
+
+it("terminates the worker if the stream consumer fails", async () => {
+  const { child, kill } = stubWorker();
+  const pending = runAgent(input, new AbortController().signal, () => {
+    throw new Error("Stream closed");
+  });
+  child.emit("message", "Hello");
+  await expect(pending).rejects.toThrow("Agent failed");
+  expect(kill).toHaveBeenCalledWith("SIGKILL");
+});
+
+it("passes an allowlisted local environment without server secrets when extensions are enabled", async () => {
+  const previousSecret = process.env.SECRET_KEY;
+  process.env.SECRET_KEY = "do-not-leak-secret";
+  try {
+    const { child, fork } = stubWorker();
+    const localInput: AgentInput = {
+      ...input,
+      agentDir: "/tmp/outline-agent-test",
+      extensions: ["builtin:mcp", "builtin:codemode", "builtin:tool-search"],
+    };
+    const pending = runAgent(localInput, new AbortController().signal, vi.fn());
+    const [, , options] = fork.mock.calls[0];
+    expect(options?.cwd).toBe("/tmp/outline-agent-test");
+    expect(options?.env?.PI_CODING_AGENT_DIR).toBe("/tmp/outline-agent-test");
+    expect(options?.env?.SECRET_KEY).toBeUndefined();
+    child.emit("error", new Error("done"));
+    await expect(pending).rejects.toThrow("Agent failed");
+  } finally {
+    if (previousSecret === undefined) {
+      delete process.env.SECRET_KEY;
+    } else {
+      process.env.SECRET_KEY = previousSecret;
+    }
+  }
+});

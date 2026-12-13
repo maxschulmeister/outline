@@ -676,6 +676,13 @@ export function documentTools(server: McpServer, scopes: string[]) {
           id: z
             .string()
             .describe("The unique identifier of the document to update."),
+          lastRevision: z
+            .int()
+            .nonnegative()
+            .optional()
+            .describe(
+              "Reject the update if the document has changed since this revision."
+            ),
           title: optionalString().describe("The new title for the document."),
           text: z
             .string()

@@ -1,0 +1,321 @@
+// @vitest-isolate true
+import { buildApiKey, buildDocument, buildUser } from "@server/test/factories";
+import { getTestServer } from "@server/test/support";
+import * as runner from "../runner";
+import type { Chat } from "../../shared/types";
+
+const server = getTestServer();
+const credentials = {
+  provider: "openai",
+  model: "gpt-5.4-mini",
+  apiKey: "sk-proj-test-credential-never-return-this",
+};
+
+afterEach(() => vi.restoreAllMocks());
+
+describe("Private document chats", () => {
+  it("does not send a document to a provider selected in another tab", async () => {
+    const user = await buildUser();
+    const document = await buildDocument({
+      userId: user.id,
+      teamId: user.teamId,
+    });
+    await server.post("/api/agents.configure", user, { body: credentials });
+    const run = vi
+      .spyOn(runner, "runAgent")
+      .mockRejectedValue(new Error("No request expected"));
+    const response = await server.post("/api/agents.send", user, {
+      body: {
+        documentId: document.id,
+        prompt: "Summarize",
+        provider: "chatgpt",
+        model: credentials.model,
+        messageCount: 0,
+      },
+    });
+    expect(response.status).toBe(400);
+    expect((await response.json()).message).toContain("model has changed");
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("blocks requests for documents the user cannot read before contacting Pi", async () => {
+    const user = await buildUser();
+    const other = await buildDocument();
+    await server.post("/api/agents.configure", user, { body: credentials });
+    const run = vi
+      .spyOn(runner, "runAgent")
+      .mockRejectedValue(new Error("No request expected"));
+    const response = await server.post("/api/agents.send", user, {
+      body: {
+        documentId: other.id,
+        prompt: "Summarize",
+        provider: credentials.provider,
+        model: credentials.model,
+        messageCount: 0,
+      },
+    });
+    expect(response.status).toBe(403);
+    expect(run).not.toHaveBeenCalled();
+  });
+  it.each([false, true])(
+    "applies only the owner’s reviewed patch (document changed: %s)",
+    async (changed) => {
+      const user = await buildUser();
+      const peer = await buildUser({ teamId: user.teamId });
+      const document = await buildDocument({
+        userId: user.id,
+        teamId: user.teamId,
+        text: "A draft.",
+      });
+      const documentId = document.id;
+      await server.post("/api/agents.configure", user, { body: credentials });
+      const runAgent = vi
+        .spyOn(runner, "runAgent")
+        .mockImplementationOnce(async (input, _signal, onText) => {
+          onText("Done");
+          return {
+            message: {
+              role: "assistant",
+              timestamp: Date.now(),
+              content: [{ type: "text", text: "Done" }],
+              api: "openai-responses",
+              model: input.model,
+              provider: input.provider,
+              stopReason: "stop",
+              usage: {
+                input: 1,
+                output: 1,
+                cacheRead: 0,
+                cacheWrite: 0,
+                totalTokens: 2,
+                cost: {
+                  input: 0,
+                  output: 0,
+                  cacheRead: 0,
+                  cacheWrite: 0,
+                  total: 0,
+                },
+              },
+            },
+            patch: { findText: "draft", text: "proposal" },
+          };
+        });
+      const response = await server.post("/api/agents.send", user, {
+        body: {
+          documentId,
+          provider: credentials.provider,
+          model: credentials.model,
+          prompt: "Improve this",
+          messageCount: 0,
+        },
+      });
+      expect(response.status).toBe(200);
+      expect(runAgent.mock.calls[0][0]).toMatchObject({
+        ...credentials,
+        document: expect.stringContaining("A draft."),
+        editable: true,
+      });
+      const lines = (await response.text()).trim().split("\n");
+      expect(JSON.parse(lines[0])).toEqual({ delta: "Done" });
+      const { chat }: { chat: Chat } = JSON.parse(lines[1]);
+      expect(chat.messages).toHaveLength(2);
+      expect(chat.patch?.text).toBe("proposal");
+      await document.reload();
+      expect(document.text).toBe("A draft.");
+
+      const body = { id: chat.id };
+      const info = await server.post("/api/agents.info", user, { body });
+      expect((await info.json()).data).toEqual(chat);
+      const list = await server.post("/api/agents.list", peer, {
+        body: { documentId },
+      });
+      expect((await list.json()).data).toEqual([]);
+      for (const action of ["info", "delete", "apply"]) {
+        const denied = await server.post(`/api/agents.${action}`, peer, {
+          body: action === "apply" ? { ...body, messageCount: 2 } : body,
+        });
+        expect(denied.status).toBe(404);
+      }
+      const stale = await server.post("/api/agents.apply", user, {
+        body: { ...body, messageCount: 4 },
+      });
+      expect(stale.status).toBe(400);
+      if (changed) {
+        await document.update({ title: "Another author edited this document" });
+      }
+      const apply = await server.post("/api/agents.apply", user, {
+        body: { ...body, messageCount: 2 },
+      });
+      if (changed) {
+        expect(apply.status).toBe(409);
+        await document.reload();
+        expect(document.text).toBe("A draft.");
+        return;
+      }
+      expect(apply.status).toBe(200);
+      expect((await apply.json()).data.patch).toBeUndefined();
+      await document.reload();
+      expect(document.text).toBe("A proposal.");
+      await server.post("/api/agents.delete", user, { body });
+      expect(
+        (await server.post("/api/agents.info", user, { body })).status
+      ).toBe(404);
+    }
+  );
+});
+
+describe("Agent settings", () => {
+  it("switches between personal providers without resending the keys", async () => {
+    const user = await buildUser();
+    await server.post("/api/agents.configure", user, { body: credentials });
+    const anthropic = await server.post("/api/agents.configure", user, {
+      body: {
+        provider: "anthropic",
+        model: "claude-sonnet-4-6",
+        apiKey: "sk-ant-api03-test-example-key",
+      },
+    });
+    expect((await anthropic.json()).data.connected).toEqual([
+      "anthropic",
+      "openai",
+    ]);
+    const selected = await server.post("/api/agents.configure", user, {
+      body: { provider: "openai", model: "gpt-5.3-codex" },
+    });
+    expect((await selected.json()).data).toMatchObject({
+      canConnectChatGPT: false,
+      connected: ["openai", "anthropic"],
+      provider: "openai",
+      model: "gpt-5.3-codex",
+      enabled: true,
+    });
+    const disconnected = await server.post("/api/agents.configure", user, {
+      body: { provider: "openai", disconnect: true },
+    });
+    expect((await disconnected.json()).data.provider).toBe("anthropic");
+  });
+
+  it("supports API keys for any single-key provider in Pi’s catalog", async () => {
+    const user = await buildUser();
+    const document = await buildDocument({
+      userId: user.id,
+      teamId: user.teamId,
+      text: "Spec notes.",
+    });
+
+    const initial = (
+      await (await server.post("/api/agents.settings", user)).json()
+    ).data;
+    const providerIds = initial.apiKeyProviders.map(
+      (p: { id: string }) => p.id
+    );
+    expect(providerIds).toEqual(
+      expect.arrayContaining([
+        "anthropic",
+        "openai",
+        "google",
+        "openrouter",
+        "deepseek",
+        "xai",
+      ])
+    );
+
+    const googleRes = await server.post("/api/agents.configure", user, {
+      body: {
+        provider: "google",
+        model: "gemini-2.5-flash",
+        apiKey: "AIzaSyExampleKeyForGoogleGemini12345",
+      },
+    });
+    expect(googleRes.status).toBe(200);
+    const googleData = (await googleRes.json()).data;
+    expect(googleData).toMatchObject({
+      connected: ["google"],
+      provider: "google",
+      model: "gemini-2.5-flash",
+    });
+    expect(googleData.providerModels.google).toEqual(
+      expect.arrayContaining([
+        { value: "gemini-2.5-flash", label: "Gemini 2.5 Flash" },
+        { value: "gemini-2.5-pro", label: "Gemini 2.5 Pro" },
+      ])
+    );
+
+    const switched = await server.post("/api/agents.configure", user, {
+      body: { provider: "google", model: "gemini-2.5-pro" },
+    });
+    expect(switched.status).toBe(200);
+    expect((await switched.json()).data.model).toBe("gemini-2.5-pro");
+
+    const runAgent = vi
+      .spyOn(runner, "runAgent")
+      .mockRejectedValue(new Error("offline"));
+    const send = await server.post("/api/agents.send", user, {
+      body: {
+        documentId: document.id,
+        provider: "google",
+        model: "gemini-2.5-pro",
+        prompt: "Summarize",
+        messageCount: 0,
+      },
+    });
+    await send.text();
+    expect(runAgent.mock.calls[0][0]).toMatchObject({
+      provider: "google",
+      model: "gemini-2.5-pro",
+      apiKey: "AIzaSyExampleKeyForGoogleGemini12345",
+    });
+  });
+
+  it("rejects cross-provider keys, subscription tokens, commands and arbitrary models", async () => {
+    const user = await buildUser();
+    for (const input of [
+      { apiKey: "sk-ant-api03-example-private-key" },
+      {
+        apiKey: "sk-ant-oat01-example-private-key",
+        provider: "anthropic",
+        model: "claude-sonnet-4-6",
+      },
+      { apiKey: "!echo not-a-key-just-a-command" },
+      { provider: "google", model: "gemini-2.5-flash", apiKey: "!echo bad" },
+      { provider: "unknown-provider", model: "foo", apiKey: "valid-key-12345" },
+      { model: "custom" },
+    ]) {
+      const result = await server.post("/api/agents.configure", user, {
+        body: { ...credentials, ...input },
+      });
+      expect(result.status).toBe(400);
+    }
+    const current = await server.post("/api/agents.settings", user);
+    expect((await current.json()).data.connected).toEqual([]);
+  });
+  it("keeps credentials private to a signed-in user and supports disconnecting", async () => {
+    const user = await buildUser();
+    const peer = await buildUser({ teamId: user.teamId });
+    const result = await server.post("/api/agents.configure", user, {
+      body: credentials,
+    });
+    expect(result.status).toBe(200);
+    expect((await result.json()).data).toMatchObject({
+      canConnectChatGPT: false,
+      connected: ["openai"],
+      provider: "openai",
+      model: credentials.model,
+      enabled: true,
+    });
+    const other = await server.post("/api/agents.settings", peer);
+    expect((await other.json()).data.connected).toEqual([]);
+    const key = await buildApiKey({ userId: user.id });
+    const denied = await server.post("/api/agents.configure", {
+      headers: { authorization: `Bearer ${key.value}` },
+      body: credentials,
+    });
+    expect(denied.status).toBe(403);
+    const disconnect = await server.post("/api/agents.configure", user, {
+      body: { provider: "openai", disconnect: true },
+    });
+    expect((await disconnect.json()).data.connected).toEqual([]);
+    const current = await server.post("/api/agents.settings", user);
+    expect((await current.json()).data.provider).toBeNull();
+  });
+});
