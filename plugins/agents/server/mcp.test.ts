@@ -71,7 +71,37 @@ describe("callDocumentTool", () => {
     expect(document.text).toBe(expected);
   });
 
-  it("rejects extra fields, document overrides, and invalid patches without writing", async () => {
+  it("replaces, appends, and prepends document content including empty documents", async () => {
+    const user = await buildUser();
+    const document = await buildDocument({
+      teamId: user.teamId,
+      userId: user.id,
+      text: "",
+    });
+
+    await callDocumentTool(user, document.id, true, "update_document", {
+      editMode: "replace",
+      text: "Roses are red,\nViolets are blue.",
+    });
+    await document.reload();
+    expect(document.text).toContain("Roses are red,");
+
+    await callDocumentTool(user, document.id, true, "update_document", {
+      editMode: "append",
+      text: "\n\nSugar is sweet.",
+    });
+    await document.reload();
+    expect(document.text).toContain("Sugar is sweet.");
+
+    await callDocumentTool(user, document.id, true, "update_document", {
+      editMode: "prepend",
+      text: "# Poem\n\n",
+    });
+    await document.reload();
+    expect(document.text).toMatch(/^# Poem/);
+  });
+
+  it("rejects extra fields, document overrides, and invalid edits without writing", async () => {
     const { user, document } = await setup();
     const other = await buildDocument({
       teamId: user.teamId,
@@ -87,6 +117,10 @@ describe("callDocumentTool", () => {
       { ...patch, title: "Renamed" },
       { ...patch, findText: "" },
       { findText: patch.findText },
+      { editMode: "append", text: "" },
+      { editMode: "prepend", text: "" },
+      { editMode: "replace", text: "Poem", id: other.id },
+      { editMode: "replace", text: "Poem", title: "Renamed" },
     ]) {
       await expect(
         callDocumentTool(user, document.id, true, "update_document", args)

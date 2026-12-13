@@ -98,6 +98,17 @@ export interface AgentInput {
   extensions?: string[];
 }
 
+export type DocumentEdit =
+  | {
+      editMode: "patch";
+      findText: string;
+      text: string;
+    }
+  | {
+      editMode: "append" | "prepend" | "replace";
+      text: string;
+    };
+
 export interface AgentResult {
   message: PiAssistantMessage;
   patch?: { findText: string; text: string };

@@ -36,11 +36,15 @@ export async function callDocumentTool(
   if (name === "fetch") {
     input = { resource: "document", id: documentId, limit: 100_000 };
   } else if (name === "update_document" && editable) {
-    const patch = patchSchema.safeParse(args);
-    if (!patch.success) {
+    const parsed = updateDocumentSchema.safeParse(args);
+    if (!parsed.success) {
       throw ValidationError("Invalid document edit.");
     }
-    input = { id: documentId, editMode: TextEditMode.Patch, ...patch.data };
+    input = {
+      ...parsed.data,
+      editMode: parsed.data.editMode ?? TextEditMode.Patch,
+      id: documentId,
+    };
   } else {
     throw AuthorizationError();
   }
@@ -103,7 +107,26 @@ export async function callDocumentTool(
 }
 
 const patchSchema = z.strictObject({
+  editMode: z.literal(TextEditMode.Patch).optional(),
   lastRevision: z.int().nonnegative().optional(),
   findText: z.string().min(1),
   text: z.string(),
 });
+
+const appendOrPrependSchema = z.strictObject({
+  editMode: z.enum([TextEditMode.Append, TextEditMode.Prepend]),
+  lastRevision: z.int().nonnegative().optional(),
+  text: z.string().min(1),
+});
+
+const replaceSchema = z.strictObject({
+  editMode: z.literal(TextEditMode.Replace),
+  lastRevision: z.int().nonnegative().optional(),
+  text: z.string(),
+});
+
+const updateDocumentSchema = z.union([
+  patchSchema,
+  appendOrPrependSchema,
+  replaceSchema,
+]);

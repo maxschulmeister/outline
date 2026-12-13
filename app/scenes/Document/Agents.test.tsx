@@ -217,25 +217,34 @@ describe("Agents", () => {
   });
 
   it("restores the prompt on cancellation and reports stream errors without saving a partial reply", async () => {
+    let sendCount = 0;
     const fetch = vi
       .fn<typeof window.fetch>()
-      .mockImplementationOnce(
-        (_url, init) =>
-          new Promise((_resolve, reject) =>
+      .mockImplementation((url, init) => {
+        if (url !== "/api/agents.send") {
+          return Promise.resolve(new Response("{}"));
+        }
+        sendCount++;
+        if (sendCount === 1) {
+          return new Promise((_resolve, reject) =>
             init?.signal?.addEventListener("abort", () =>
               reject(new Error("Aborted"))
             )
-          )
-      )
-      .mockResolvedValueOnce(
-        new Response('{"delta":"Partial"}\n{"error":"Provider failed"}\n')
-      );
+          );
+        }
+        return Promise.resolve(
+          new Response('{"delta":"Partial"}\n{"error":"Provider failed"}\n')
+        );
+      });
     vi.stubGlobal("fetch", fetch);
     await render();
     type("Question");
     await click("Send");
     await click("Stop");
-    expect(fetch.mock.calls[0][1]?.signal?.aborted).toBe(true);
+    const sendCall = fetch.mock.calls.find(
+      ([url]) => url === "/api/agents.send"
+    );
+    expect(sendCall?.[1]?.signal?.aborted).toBe(true);
     expect(container.querySelector("textarea")?.value).toBe("Question");
     await click("Send");
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(

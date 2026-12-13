@@ -66,6 +66,7 @@ import {
   isOAuthProvider,
   type AgentSettings,
   type Chat,
+  type DocumentEdit,
   type ModelOption,
 } from "../../shared/types";
 import {
@@ -644,6 +645,29 @@ router.post(
         ? (await existing.reload()).current(messageCount).messages
         : [];
       const timestamp = Date.now();
+      const handleEdit = editable
+        ? async (edit: DocumentEdit) => {
+            abort.throwIfAborted();
+            await callDocumentTool(
+              user,
+              document.id,
+              true,
+              "update_document",
+              edit
+            );
+            try {
+              return await callDocumentTool(
+                user,
+                document.id,
+                false,
+                "fetch",
+                {}
+              );
+            } catch {
+              return undefined;
+            }
+          }
+        : undefined;
       const { message, patch } = await runAgent(
         {
           ...(await active.resolve(user.teamId)),
@@ -660,7 +684,8 @@ router.post(
         abort,
         (delta) => {
           stream.write(JSON.stringify({ delta }) + "\n");
-        }
+        },
+        handleEdit
       );
 
       abort.throwIfAborted();

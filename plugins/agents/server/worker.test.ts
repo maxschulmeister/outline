@@ -34,31 +34,57 @@ function stubProvider() {
 
 afterEach(() => vi.restoreAllMocks());
 
-it("exposes only the proposal tool and returns one exact deletion for review", async () => {
+it("exposes edit_document and applies validated edits directly via onEdit", async () => {
   const { faux, stream } = stubProvider();
-  const patch = { findText: "old ", text: "" };
+  const edits: unknown[] = [];
   faux.setResponses([
     fauxAssistantMessage(
       [
         fauxThinking("private reasoning"),
-        fauxText("Checking. "),
-        fauxToolCall("propose_patch", { findText: "missing", text: "new" }),
-        fauxToolCall("propose_patch", { findText: "paragraph", text: "word" }),
-        fauxToolCall("propose_patch", patch),
-        fauxToolCall("propose_patch", { findText: "Another", text: "Next" }),
+        fauxText("Updating. "),
+        fauxToolCall("edit_document", {
+          mode: "patch",
+          findText: "missing",
+          text: "new",
+        }),
+        fauxToolCall("edit_document", {
+          mode: "patch",
+          findText: "paragraph",
+          text: "word",
+        }),
+        fauxToolCall("edit_document", {
+          mode: "patch",
+          findText: "old ",
+          text: "",
+        }),
+        fauxToolCall("edit_document", {
+          mode: "append",
+          text: "Final line.",
+        }),
       ],
       { stopReason: "toolUse" }
     ),
     fauxAssistantMessage(
-      [{ ...fauxText("Please review."), textSignature: "private signature" }],
+      [
+        {
+          ...fauxText("Updated the document."),
+          textSignature: "private signature",
+        },
+      ],
       { responseId: "private id", timestamp: 42 }
     ),
   ]);
   const deltas: string[] = [];
-  const result = await runSession(input, (delta) => deltas.push(delta));
+  const result = await runSession(
+    input,
+    (delta) => deltas.push(delta),
+    async (edit) => {
+      edits.push(edit);
+    }
+  );
   const context = stream.mock.calls[0][1];
   expect(getCurrentTools(context.messages).map((tool) => tool.name)).toEqual([
-    "propose_patch",
+    "edit_document",
   ]);
   expect(JSON.stringify(context)).toContain(input.document);
   expect(JSON.stringify(context)).toContain("Earlier message");
@@ -72,11 +98,15 @@ it("exposes only the proposal tool and returns one exact deletion for review", a
   expect((await runtime.getAuth(input.provider))?.auth.apiKey).toBe(
     input.apiKey
   );
-  expect(deltas.join("")).toBe("Checking. Please review.");
-  expect(result.patch).toEqual(patch);
+  expect(deltas.join("")).toBe("Updating. Updated the document.");
+  expect(edits).toEqual([
+    { editMode: "patch", findText: "old ", text: "" },
+    { editMode: "append", text: "\n\nFinal line." },
+  ]);
+  expect(result.patch).toBeUndefined();
   expect(result.message).toMatchObject({
     role: "assistant",
-    content: [fauxText("Please review.")],
+    content: [fauxText("Updated the document.")],
     timestamp: 42,
     stopReason: "stop",
   });
@@ -84,13 +114,51 @@ it("exposes only the proposal tool and returns one exact deletion for review", a
   expect(JSON.stringify(result)).not.toContain(input.apiKey);
 });
 
+it("writes directly into an empty document and upgrades append to replace", async () => {
+  const { faux, stream } = stubProvider();
+  const edits: unknown[] = [];
+  faux.setResponses([
+    fauxAssistantMessage(
+      [
+        fauxToolCall("edit_document", {
+          mode: "append",
+          text: "Roses are red,\nViolets are blue.",
+        }),
+      ],
+      { stopReason: "toolUse" }
+    ),
+    fauxAssistantMessage(""),
+  ]);
+  const deltas: string[] = [];
+  const result = await runSession(
+    { ...input, document: "", prompt: "Write a poem" },
+    (delta) => deltas.push(delta),
+    async (edit) => {
+      edits.push(edit);
+      return edit.text;
+    }
+  );
+  const context = stream.mock.calls[0][1];
+  expect(JSON.stringify(context)).toContain("(empty document)");
+  expect(edits).toEqual([
+    { editMode: "replace", text: "Roses are red,\nViolets are blue." },
+  ]);
+  expect(deltas.join("")).toBe("Updated the document.");
+  expect(result.message.content).toEqual([fauxText("Updated the document.")]);
+});
+
 it("treats bang input literally and denies tool calls on read-only documents", async () => {
   const { faux, stream } = stubProvider();
+  const onEdit = vi.fn();
   faux.setResponses([
     fauxAssistantMessage(
       [
         fauxToolCall("read", { path: "AGENTS.md" }),
-        fauxToolCall("propose_patch", { findText: "old", text: "new" }),
+        fauxToolCall("edit_document", {
+          mode: "patch",
+          findText: "old",
+          text: "new",
+        }),
       ],
       { stopReason: "toolUse" }
     ),
@@ -99,7 +167,8 @@ it("treats bang input literally and denies tool calls on read-only documents", a
   const prompt = "!echo hello";
   const result = await runSession(
     { ...input, prompt, editable: false },
-    vi.fn()
+    vi.fn(),
+    onEdit
   );
   const context = stream.mock.calls[0][1];
   expect(getCurrentTools(context.messages)).toEqual([]);
@@ -110,10 +179,11 @@ it("treats bang input literally and denies tool calls on read-only documents", a
   expect(
     stream.mock.calls[1][1].messages.filter((m) => m.role === "toolResult")
   ).toMatchObject([{ isError: true }, { isError: true }]);
+  expect(onEdit).not.toHaveBeenCalled();
   expect(result.patch).toBeUndefined();
 });
 
-it("sends the proposal as an additional tool for ChatGPT plan requests", async () => {
+it("sends the edit tool as an additional tool for ChatGPT plan requests", async () => {
   const request = vi
     .spyOn(globalThis, "fetch")
     .mockResolvedValue(new Response(null, { status: 400 }));
@@ -169,7 +239,7 @@ it("embeds configured Pi extensions while keeping default filesystem tools disab
   );
   const context = stream.mock.calls[0][1];
   const toolNames = getCurrentTools(context.messages).map((tool) => tool.name);
-  expect(toolNames).toContain("propose_patch");
+  expect(toolNames).toContain("edit_document");
   expect(toolNames).toContain("codemode");
   expect(toolNames).not.toContain("read");
   expect(toolNames).not.toContain("bash");

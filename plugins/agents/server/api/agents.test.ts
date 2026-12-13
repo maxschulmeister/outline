@@ -202,6 +202,74 @@ describe("Private document chats", () => {
       ).toBe(404);
     }
   );
+
+  it("writes directly to an empty document via onEdit during agents.send", async () => {
+    const user = await buildUser();
+    const document = await buildDocument({
+      userId: user.id,
+      teamId: user.teamId,
+      text: "",
+    });
+    await server.post("/api/agents.configure", user, { body: credentials });
+
+    vi.spyOn(runner, "runAgent").mockImplementationOnce(
+      async (input, _signal, onText, onEdit) => {
+        expect(onEdit).toBeTypeOf("function");
+        const updated = await onEdit?.({
+          editMode: "replace",
+          text: "Roses are red,\nViolets are blue.",
+        });
+        expect(updated).toContain("Roses are red,");
+        onText("Added a poem to the document.");
+        return {
+          message: {
+            role: "assistant",
+            timestamp: Date.now(),
+            content: [{ type: "text", text: "Added a poem to the document." }],
+            api: "openai-responses",
+            model: input.model,
+            provider: input.provider,
+            stopReason: "stop",
+            usage: {
+              input: 1,
+              output: 1,
+              cacheRead: 0,
+              cacheWrite: 0,
+              totalTokens: 2,
+              cost: {
+                input: 0,
+                output: 0,
+                cacheRead: 0,
+                cacheWrite: 0,
+                total: 0,
+              },
+            },
+          },
+        };
+      }
+    );
+
+    const response = await server.post("/api/agents.send", user, {
+      body: {
+        documentId: document.id,
+        provider: credentials.provider,
+        model: credentials.model,
+        prompt: "Write a poem",
+        messageCount: 0,
+      },
+    });
+    expect(response.status).toBe(200);
+    const lines = (await response.text()).trim().split("\n");
+    expect(JSON.parse(lines[0])).toEqual({
+      delta: "Added a poem to the document.",
+    });
+    const { chat }: { chat: Chat } = JSON.parse(lines[1]);
+    expect(chat.patch).toBeUndefined();
+
+    await document.reload();
+    expect(document.text).toContain("Roses are red,");
+    expect(document.text).toContain("Violets are blue.");
+  });
 });
 
 describe("Agent settings", () => {
