@@ -98,6 +98,11 @@ export const codeLanguages: Record<string, CodeLanguage> = {
     label: "Fortran",
     loader: () => import("refractor/fortran").then((m) => m.default),
   },
+  gherkin: {
+    lang: "gherkin",
+    label: "Gherkin",
+    loader: () => import("refractor/gherkin").then((m) => m.default),
+  },
   go: {
     lang: "go",
     label: "Go",
