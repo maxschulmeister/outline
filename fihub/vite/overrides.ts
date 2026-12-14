@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import tailwindcss from "@tailwindcss/vite";
 import type { Plugin } from "vite";
 
 /** Import prefix that resolves to the upstream module, skipping overrides. */
@@ -26,7 +27,8 @@ export interface OverridesOptions {
 }
 
 /**
- * Vite plugin that replaces a project file with the file at the same relative
+ * Vite plugins for the fork: Tailwind for the components in fihub/ui, and a
+ * resolver that replaces a project file with the file at the same relative
  * path in the overrides directory, so the fork can change upstream modules
  * without editing them. An override reaches the module it replaces through
  * `@upstream/<path>`, and fork-only modules through `@fihub/<path>`. Imports
@@ -34,15 +36,15 @@ export interface OverridesOptions {
  * keeps running upstream code.
  *
  * @param options the project root and the overrides directory.
- * @returns the Vite plugin.
+ * @returns the Vite plugins.
  */
-export function overrides(options: OverridesOptions): Plugin {
+export function overrides(options: OverridesOptions): Plugin[] {
   // Vite resolves modules to real paths, so compare against real paths too.
   const root = fs.realpathSync(options.root);
   const dir = path.join(root, path.relative(options.root, options.dir));
   const packages = options.packages ?? PACKAGES;
 
-  return {
+  const resolver: Plugin = {
     name: "fihub-overrides",
     enforce: "pre",
     async resolveId(source, importer, options) {
@@ -96,4 +98,6 @@ export function overrides(options: OverridesOptions): Plugin {
       return query ? `${override}?${query}` : override;
     },
   };
+
+  return [resolver, ...tailwindcss()];
 }
