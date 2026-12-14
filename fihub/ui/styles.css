@@ -13,6 +13,7 @@
 
 @source "./";
 @source "../overrides";
+@source "../../plugins/agents/client";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -54,6 +55,20 @@
 
 :root {
   --ui-radius: 0.625rem;
+}
+
+/* Without the preflight, shadcn controls keep the browser's button and field
+   styles, such as the gray fill of a ghost button. Reset what the preflight
+   resets for them in a layer, so any class, upstream's included, still wins. */
+@layer base {
+  :is(button, select, input, textarea)[data-slot] {
+    margin: 0;
+    padding: 0;
+    font: inherit;
+    letter-spacing: inherit;
+    color: inherit;
+    background-color: transparent;
+  }
 }
 
 /* UI SDK popups render in the top layer as [popover] elements, which browsers
