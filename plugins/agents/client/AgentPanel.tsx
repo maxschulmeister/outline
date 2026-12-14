@@ -32,7 +32,6 @@ import { settingsPath } from "~/utils/routeHelpers";
 import {
   isThinkingLevel,
   maxChatTurns,
-  providerLabel,
   resolveThinkingLevel,
   type ThinkingLevel,
 } from "../shared/types";
@@ -381,22 +380,7 @@ function ComposerArea() {
   } else if (full) {
     notice = t("This chat has reached 50 turns. Start a new chat to continue.");
   } else {
-    return (
-      <>
-        <Composer />
-        <p className="text-xs text-muted-foreground">
-          {t(
-            "The document, your message, and recent chat history are sent to {{provider}}.",
-            {
-              provider: providerLabel(
-                settings.provider,
-                settings.apiKeyProviders
-              ),
-            }
-          )}
-        </p>
-      </>
-    );
+    return <Composer />;
   }
   return <p>{notice}</p>;
 }
