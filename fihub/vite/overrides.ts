@@ -12,6 +12,9 @@ export const FIHUB_PREFIX = "@fihub/";
 /** Packages that fork modules replace, by import specifier. */
 export const PACKAGES: Record<string, string> = {
   "outline-icons": "fihub/icons/index.tsx",
+  "radix-ui/direction": "fihub/radix/direction.tsx",
+  "radix-ui/slot": "fihub/radix/slot.tsx",
+  "radix-ui/visually-hidden": "fihub/radix/visually-hidden.tsx",
 };
 
 export interface OverridesOptions {

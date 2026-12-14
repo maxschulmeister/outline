@@ -1,7 +1,9 @@
 /* Styles for the shadcn components in fihub/ui. Loaded by the Theme override.
    Tailwind's preflight is left out so it does not restyle upstream screens,
    and utilities stay unlayered so they win over upstream element styles. The
-   color variables are set from the active theme, see variables.ts. */
+   color variables are set from the active theme, see variables.ts, and carry
+   a ui- prefix because upstream styles use names like --background. Run the
+   shadcn CLI, then rename the variables in new components the same way. */
 
 @import "@ui-sdk/core/layer.css";
 @import "tailwindcss/theme.css" layer(theme);
@@ -15,41 +17,41 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-  --font-sans: var(--font-family);
-  --font-heading: var(--font-family);
-  --color-sidebar-ring: var(--sidebar-ring);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar: var(--sidebar);
-  --color-ring: var(--ring);
-  --color-input: var(--input);
-  --color-border: var(--border);
-  --color-destructive: var(--destructive);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-accent: var(--accent);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-muted: var(--muted);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-secondary: var(--secondary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-primary: var(--primary);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-popover: var(--popover);
-  --color-card-foreground: var(--card-foreground);
-  --color-card: var(--card);
-  --color-foreground: var(--foreground);
-  --color-background: var(--background);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
+  --font-sans: var(--ui-font);
+  --font-heading: var(--ui-font);
+  --color-sidebar-ring: var(--ui-sidebar-ring);
+  --color-sidebar-border: var(--ui-sidebar-border);
+  --color-sidebar-accent-foreground: var(--ui-sidebar-accent-foreground);
+  --color-sidebar-accent: var(--ui-sidebar-accent);
+  --color-sidebar-primary-foreground: var(--ui-sidebar-primary-foreground);
+  --color-sidebar-primary: var(--ui-sidebar-primary);
+  --color-sidebar-foreground: var(--ui-sidebar-foreground);
+  --color-sidebar: var(--ui-sidebar);
+  --color-ring: var(--ui-ring);
+  --color-input: var(--ui-input);
+  --color-border: var(--ui-border);
+  --color-destructive: var(--ui-destructive);
+  --color-accent-foreground: var(--ui-accent-foreground);
+  --color-accent: var(--ui-accent);
+  --color-muted-foreground: var(--ui-muted-foreground);
+  --color-muted: var(--ui-muted);
+  --color-secondary-foreground: var(--ui-secondary-foreground);
+  --color-secondary: var(--ui-secondary);
+  --color-primary-foreground: var(--ui-primary-foreground);
+  --color-primary: var(--ui-primary);
+  --color-popover-foreground: var(--ui-popover-foreground);
+  --color-popover: var(--ui-popover);
+  --color-card-foreground: var(--ui-card-foreground);
+  --color-card: var(--ui-card);
+  --color-foreground: var(--ui-foreground);
+  --color-background: var(--ui-background);
+  --radius-sm: calc(var(--ui-radius) * 0.6);
+  --radius-md: calc(var(--ui-radius) * 0.8);
+  --radius-lg: var(--ui-radius);
+  --radius-xl: calc(var(--ui-radius) * 1.4);
+  --radius-2xl: calc(var(--ui-radius) * 1.8);
 }
 
 :root {
-  --radius: 0.625rem;
+  --ui-radius: 0.625rem;
 }

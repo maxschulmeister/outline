@@ -3,7 +3,8 @@ import type { DefaultTheme } from "styled-components";
 
 /**
  * Maps the active styled-components theme to the CSS variables the shadcn
- * components use, so both follow the same palette, appearance and workspace
+ * components use, prefixed with `ui-` so they do not collide with variables
+ * upstream styles set, so both follow the same palette, appearance and workspace
  * accent.
  *
  * @param theme the active theme.
@@ -11,33 +12,33 @@ import type { DefaultTheme } from "styled-components";
  */
 export function cssVariables(theme: DefaultTheme): Record<string, string> {
   return {
-    "--font-family": theme.fontFamily,
-    "--background": theme.background,
-    "--foreground": theme.text,
-    "--card": theme.background,
-    "--card-foreground": theme.text,
-    "--popover": theme.menuBackground,
-    "--popover-foreground": theme.text,
-    "--primary": theme.accent,
-    "--primary-foreground": theme.accentText,
-    "--secondary": theme.listItemHoverBackground,
-    "--secondary-foreground": theme.text,
-    "--muted": theme.listItemHoverBackground,
-    "--muted-foreground": theme.textSecondary,
-    "--accent": theme.menuItemSelected,
-    "--accent-foreground": theme.text,
-    "--destructive": theme.danger,
-    "--border": theme.divider,
-    "--input": theme.inputBorder,
-    "--ring": theme.selected,
-    "--sidebar": theme.sidebarBackground,
-    "--sidebar-foreground": theme.sidebarText,
-    "--sidebar-primary": theme.accent,
-    "--sidebar-primary-foreground": theme.accentText,
-    "--sidebar-accent": theme.sidebarActiveBackground,
-    "--sidebar-accent-foreground": theme.text,
-    "--sidebar-border": theme.divider,
-    "--sidebar-ring": theme.selected,
+    "--ui-font": theme.fontFamily,
+    "--ui-background": theme.background,
+    "--ui-foreground": theme.text,
+    "--ui-card": theme.background,
+    "--ui-card-foreground": theme.text,
+    "--ui-popover": theme.menuBackground,
+    "--ui-popover-foreground": theme.text,
+    "--ui-primary": theme.accent,
+    "--ui-primary-foreground": theme.accentText,
+    "--ui-secondary": theme.listItemHoverBackground,
+    "--ui-secondary-foreground": theme.text,
+    "--ui-muted": theme.listItemHoverBackground,
+    "--ui-muted-foreground": theme.textSecondary,
+    "--ui-accent": theme.menuItemSelected,
+    "--ui-accent-foreground": theme.text,
+    "--ui-destructive": theme.danger,
+    "--ui-border": theme.divider,
+    "--ui-input": theme.inputBorder,
+    "--ui-ring": theme.selected,
+    "--ui-sidebar": theme.sidebarBackground,
+    "--ui-sidebar-foreground": theme.sidebarText,
+    "--ui-sidebar-primary": theme.accent,
+    "--ui-sidebar-primary-foreground": theme.accentText,
+    "--ui-sidebar-accent": theme.sidebarActiveBackground,
+    "--ui-sidebar-accent-foreground": theme.text,
+    "--ui-sidebar-border": theme.divider,
+    "--ui-sidebar-ring": theme.selected,
   };
 }
 

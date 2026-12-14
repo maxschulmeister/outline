@@ -155,7 +155,7 @@ export default defineConfig({
           name: "fihub",
           globals: true,
           environment: "node",
-          include: ["fihub/**/*.test.ts"],
+          include: ["fihub/**/*.test.{ts,tsx}"],
         },
       },
     ],

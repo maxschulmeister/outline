@@ -2,12 +2,18 @@
 
 import type * as Override0 from "./overrides/app/components/Theme";
 import type * as Upstream0 from "@upstream/app/components/Theme";
-import type * as Override1 from "./overrides/shared/styles/theme";
-import type * as Upstream1 from "@upstream/shared/styles/theme";
+import type * as Override1 from "./overrides/app/components/Tooltip";
+import type * as Upstream1 from "@upstream/app/components/Tooltip";
+import type * as Override2 from "./overrides/app/components/TooltipContext";
+import type * as Upstream2 from "@upstream/app/components/TooltipContext";
+import type * as Override3 from "./overrides/shared/styles/theme";
+import type * as Upstream3 from "@upstream/shared/styles/theme";
 
 export type Matches<Override extends Upstream, Upstream> = [Override, Upstream];
 
 export type OverrideChecks = [
   Matches<typeof Override0, typeof Upstream0>,
   Matches<typeof Override1, typeof Upstream1>,
+  Matches<typeof Override2, typeof Upstream2>,
+  Matches<typeof Override3, typeof Upstream3>,
 ];
