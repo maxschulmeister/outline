@@ -12,6 +12,7 @@ import { TeamPreference, UserPreference } from "@shared/types";
 import { isRTLLanguage } from "@shared/utils/rtl";
 import useBuildTheme from "~/hooks/useBuildTheme";
 import useStores from "~/hooks/useStores";
+import { Restyle } from "@fihub/ui/restyle";
 import { useThemeVariables } from "@fihub/ui/variables";
 
 type Props = {
@@ -43,6 +44,7 @@ const Theme: React.FC<Props> = ({ children }: Props) => {
                 true
               }
             />
+            <Restyle />
             {children}
           </>
         </ThemeProvider>

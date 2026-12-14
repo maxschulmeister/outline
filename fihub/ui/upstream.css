@@ -3,27 +3,15 @@
    styles.css. Repeated selectors raise specificity above the styled-components
    rules they replace, which load later. */
 
-/* Highlight menu items with a subtle fill, as the shadcn preset does, instead
-   of the solid accent. */
-[data-radix-menu-content]
-  [role^="menuitem"]:is(
-    [data-highlighted],
-    [data-state="open"],
-    :focus-visible
-  ):not([aria-disabled="true"]) {
-  color: var(--ui-foreground);
-  background: var(--ui-accent);
-}
-
-[data-radix-menu-content]
-  [role^="menuitem"]:is(
-    [data-highlighted],
-    [data-state="open"],
-    :focus-visible
-  ):not([aria-disabled="true"])
-  svg:not([data-fixed-color]) {
+/* The editor's suggestion menus (slash commands, mentions, emoji) color the
+   subtitle and shortcut of the active item for a solid accent highlight. Menu
+   items highlight with a subtle fill, so keep them muted. */
+[role="listbox"]
+  [role="option"][aria-selected="true"]
+  > button:not(:disabled)
+  div
+  > span {
   color: var(--ui-muted-foreground);
-  fill: currentColor;
 }
 
 /* Inline code in documents uses the text color on a muted fill. */
@@ -33,17 +21,39 @@
   border-color: transparent;
 }
 
-/* The editor's suggestion menus (slash commands, mentions, emoji) mark the
-   active item on its option wrapper. Use the same subtle fill. */
-[role="listbox"] [role="option"][aria-selected="true"] > button:not(:disabled) {
-  color: var(--ui-foreground);
-  background: var(--ui-accent);
+/* Popups get shadcn's plain rounded corners instead of upstream's
+   superellipse: rounded-lg for popovers, rounded-xl for dialogs. The element
+   name lifts these above upstream's single-class rules. */
+div[data-slot="popover-content"] {
+  border-radius: var(--ui-radius);
+  corner-shape: round;
 }
 
-[role="listbox"]
-  [role="option"][aria-selected="true"]
-  > button:not(:disabled)
-  :is(svg:not([data-fixed-color]), div > span) {
-  color: var(--ui-muted-foreground);
-  fill: currentColor;
+@media (min-width: 737px) {
+  div[data-slot="dialog-content"] > div {
+    border-radius: calc(var(--ui-radius) * 1.4);
+    corner-shape: round;
+  }
+}
+
+/* The dialog backdrop is a light tint with a slight blur, as in shadcn. */
+div[data-slot="dialog-backdrop"] {
+  backdrop-filter: blur(4px);
+}
+
+/* Dialog titles are shadcn's text-base font-medium in the text color. */
+span[data-slot="dialog-title"] {
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--ui-foreground);
+}
+
+/* Sidebar section labels are shadcn's sidebar group labels: small, medium
+   weight and muted. Hover still turns them to the text color. */
+[data-section] h3 > button {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: normal;
+  color: color-mix(in oklab, var(--ui-sidebar-foreground) 70%, transparent);
+  border-radius: calc(var(--ui-radius) * 0.8);
 }

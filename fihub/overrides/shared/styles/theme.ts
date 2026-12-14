@@ -50,6 +50,13 @@ const defaultColors: Colors = {
   },
 };
 
+// Popups have shadcn's 1px ring in the text color at 10% and its shadows.
+const ring = (color: string) => `0 0 0 1px ${transparentize(0.9, color)}`;
+const shadowMedium =
+  "0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)";
+const shadowLarge =
+  "0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1)";
+
 /** The narrowest the content of a sidebar can be, excluding its padding. */
 const sidebarMinWidth = 240;
 
@@ -159,15 +166,13 @@ export const buildLightTheme = (input: Partial<Colors>): DefaultTheme => {
     backdrop: "rgba(0, 0, 0, 0.2)",
     shadow: "rgba(0, 25, 44, 0.16)",
 
-    modalBackdrop: "rgba(17, 18, 19, 0.32)",
+    modalBackdrop: "rgba(0, 0, 0, 0.1)",
     modalBackground: "#FFFFFF",
-    modalShadow:
-      "0 0 0 1px rgb(0 25 44 / 8%), 0 16px 48px -8px rgb(0 25 44 / 18%), 0 4px 8px rgb(0 25 44 / 4%)",
+    modalShadow: `${ring(neutral[12])}, ${shadowLarge}`,
 
     menuItemSelected: neutral[3],
     menuBackground: "#FFFFFF",
-    menuShadow:
-      "0 0 0 1px rgb(0 25 44 / 8%), 0 8px 24px -4px rgb(0 25 44 / 12%), 0 2px 4px rgb(0 25 44 / 4%)",
+    menuShadow: `${ring(neutral[12])}, ${shadowMedium}`,
     divider: neutral[5],
     titleBarDivider: neutral[5],
     inputBorder: neutral[6],
@@ -237,13 +242,13 @@ export const buildDarkTheme = (input: Partial<Colors>): DefaultTheme => {
     backdrop: "rgba(0, 0, 0, 0.5)",
     shadow: "rgba(0, 0, 0, 0.6)",
 
-    modalBackdrop: colors.black50,
+    modalBackdrop: "rgba(0, 0, 0, 0.1)",
     modalBackground: n[2],
-    modalShadow: `0 0 0 1px ${n[5]}, 0 16px 48px -8px rgba(0, 0, 0, 0.6)`,
+    modalShadow: `${ring(n[12])}, ${shadowLarge}`,
 
     menuItemSelected: n[4],
     menuBackground: n[2],
-    menuShadow: `0 0 0 1px ${n[5]}, 0 8px 24px -4px rgba(0, 0, 0, 0.5)`,
+    menuShadow: `${ring(n[12])}, ${shadowMedium}`,
     divider: n[5],
     titleBarDivider: n[5],
     inputBorder: n[6],
