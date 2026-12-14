@@ -10,6 +10,7 @@
 @import "tailwindcss/utilities.css" source(none);
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
+@import "tw-shimmer";
 
 @source "./";
 @source "../overrides";
@@ -51,6 +52,30 @@
   --radius-lg: var(--ui-radius);
   --radius-xl: calc(var(--ui-radius) * 1.4);
   --radius-2xl: calc(var(--ui-radius) * 1.8);
+
+  /* assistant-ui: collapsible panels measured by Radix or UI SDK. */
+  @keyframes collapsible-down {
+    from {
+      height: 0;
+    }
+    to {
+      height: var(
+        --radix-collapsible-content-height,
+        var(--collapsible-panel-height, auto)
+      );
+    }
+  }
+  @keyframes collapsible-up {
+    from {
+      height: var(
+        --radix-collapsible-content-height,
+        var(--collapsible-panel-height, auto)
+      );
+    }
+    to {
+      height: 0;
+    }
+  }
 }
 
 :root {
@@ -64,6 +89,7 @@
   :is(button, select, input, textarea)[data-slot] {
     margin: 0;
     padding: 0;
+    border: 0 solid;
     font: inherit;
     letter-spacing: inherit;
     color: inherit;
@@ -92,3 +118,7 @@
 :where([data-slot$="-content"]):focus-visible {
   outline: none;
 }
+
+/* assistant-ui: open and closed states of Radix-style and UI SDK parts. */
+@custom-variant data-open (&:where([data-state="open"], [data-open]:not([data-open="false"])));
+@custom-variant data-closed (&:where([data-state="closed"], [data-closed]:not([data-closed="false"])));

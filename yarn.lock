@@ -18897,6 +18897,7 @@ __metadata:
     tiny-cookie: "npm:^2.5.1"
     tmp: "npm:^0.2.6"
     tw-animate-css: "npm:1.4.0"
+    tw-shimmer: "npm:0.4.15"
     typescript: "npm:^7.0.2"
     ukkonen: "npm:^2.2.0"
     umzug: "npm:^3.8.3"
@@ -23104,6 +23105,15 @@ __metadata:
   version: 1.4.0
   resolution: "tw-animate-css@npm:1.4.0"
   checksum: 10c0/6cfbc19ccc73883ec80ef1f9147f43e736cb01ee99c8172968b37eb81b720523d30e38b1a96aef92db3c586d864204db5510b51744ddacbbf0ad8e3c7fb56ec7
+  languageName: node
+  linkType: hard
+
+"tw-shimmer@npm:0.4.15":
+  version: 0.4.15
+  resolution: "tw-shimmer@npm:0.4.15"
+  peerDependencies:
+    tailwindcss: ">=4.0.0-0"
+  checksum: 10c0/acc7e4976f637ff1c178f2beaabb1ca4136dc1d221cfd0b8f94ce2b9156ede6aad16db7034f212907de70a245df65116b73419e63b7ec97f666a762604b26f73
   languageName: node
   linkType: hard
 
