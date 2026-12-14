@@ -32,3 +32,18 @@
   background: var(--ui-muted);
   border-color: transparent;
 }
+
+/* The editor's suggestion menus (slash commands, mentions, emoji) mark the
+   active item on its option wrapper. Use the same subtle fill. */
+[role="listbox"] [role="option"][aria-selected="true"] > button:not(:disabled) {
+  color: var(--ui-foreground);
+  background: var(--ui-accent);
+}
+
+[role="listbox"]
+  [role="option"][aria-selected="true"]
+  > button:not(:disabled)
+  :is(svg:not([data-fixed-color]), div > span) {
+  color: var(--ui-muted-foreground);
+  fill: currentColor;
+}
