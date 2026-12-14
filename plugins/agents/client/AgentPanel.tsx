@@ -18,6 +18,8 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
+import { toast } from "sonner";
+import { errToString } from "@shared/utils/error";
 import { InputSelect } from "~/components/InputSelect";
 import Tooltip from "~/components/Tooltip";
 import { useSplitView } from "~/components/SplitView/context";
@@ -29,6 +31,7 @@ import SidebarLayout from "~/scenes/Document/components/SidebarLayout";
 import { settingsPath } from "~/utils/routeHelpers";
 import {
   isThinkingLevel,
+  maxChatTitleLength,
   maxChatTurns,
   resolveThinkingLevel,
   type ThinkingLevel,
@@ -41,7 +44,7 @@ import {
   getConnectedModelGroups,
   getModelThinkingLevels,
 } from "./models";
-import { useAgentClient } from "./piClient";
+import { thinkingLevelKey, useAgentClient } from "./piClient";
 import {
   MessageText,
   SelectionBadge,
@@ -102,6 +105,11 @@ function AgentRuntime({
     workspacePath: documentId,
   });
   const [history, setHistory] = useState(false);
+
+  // Loaded again whenever the panel opens; the client keeps a failure.
+  useEffect(() => {
+    agentClient.loadSettings().catch(() => undefined);
+  }, [agentClient]);
   const view = useMemo(() => ({ history, setHistory }), [history]);
 
   return (
@@ -114,9 +122,9 @@ function AgentRuntime({
 }
 
 /**
- * The settings the panel shows, loaded again whenever the panel opens.
+ * The settings the panel shows, and why they did not load.
  *
- * @returns the settings, or undefined before they load.
+ * @returns the settings, undefined before they load, and the error.
  */
 function useSettings() {
   const agentClient = useAgentClient();
@@ -124,20 +132,16 @@ function useSettings() {
     agentClient.subscribeStore,
     agentClient.getSettings
   );
-  const [error, setError] = useState<string>();
-  useEffect(() => {
-    agentClient.loadSettings().catch((err: Error) => setError(err.message));
-  }, [agentClient]);
+  const error = useSyncExternalStore(
+    agentClient.subscribeStore,
+    agentClient.getSettingsError
+  );
   return { settings, error };
 }
 
 /** The ID of the open chat, once it exists on the server. */
 function useChatId() {
-  return useAuiState(
-    (s) =>
-      s.threads.threadItems.find((item) => item.id === s.threads.mainThreadId)
-        ?.remoteId
-  );
+  return useAuiState((s) => s.threadListItem.remoteId);
 }
 
 /** The panel title: the open chat, which toggles the chat list, and a new chat. */
@@ -145,11 +149,7 @@ function ChatHeader() {
   const { t } = useTranslation();
   const aui = useAui();
   const { history, setHistory } = useContext(ViewContext);
-  const title = useAuiState(
-    (s) =>
-      s.threads.threadItems.find((item) => item.id === s.threads.mainThreadId)
-        ?.title
-  );
+  const title = useAuiState((s) => s.threadListItem.title);
 
   return (
     <div className="flex min-w-0 flex-1 items-center gap-1">
@@ -196,7 +196,6 @@ function Conversation() {
   );
   const listLabels = useMemo(
     () => ({
-      newThread: t("New chat"),
       search: t("Search chats"),
       untitled: t("New chat"),
       empty: t("No chats found"),
@@ -216,7 +215,11 @@ function Conversation() {
     <div className="flex min-h-0 flex-1 flex-col text-sm wrap-anywhere">
       {history ? (
         <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
-          <ThreadList labels={listLabels} onSelect={() => setHistory(false)} />
+          <ThreadList
+            labels={listLabels}
+            onSelect={() => setHistory(false)}
+            maxTitleLength={maxChatTitleLength}
+          />
         </div>
       ) : (
         <Thread components={threadComponents} labels={threadLabels} />
@@ -265,8 +268,10 @@ function ModelControls() {
   const chatId = useChatId();
   const running = useAuiState((s) => s.thread.isRunning);
   const [busy, setBusy] = useState(false);
+  // Remounts the model select after a failed change, which it shows already.
+  const [failedChanges, setFailedChanges] = useState(0);
   const [preferredThinking, setPreferredThinking] =
-    usePersistedState<ThinkingLevel>("agents-thinking-level", "medium");
+    usePersistedState<ThinkingLevel>(thinkingLevelKey, "medium");
 
   const modelOptions = useMemo(
     () =>
@@ -327,6 +332,9 @@ function ModelControls() {
         provider: parsed.provider,
         modelId: parsed.model,
       });
+    } catch (err) {
+      toast.error(errToString(err));
+      setFailedChanges((count) => count + 1);
     } finally {
       setBusy(false);
     }
@@ -336,6 +344,7 @@ function ModelControls() {
     <>
       {modelOptions.length > 0 && (
         <InputSelect
+          key={failedChanges}
           className={compactSelect}
           label={t("Model")}
           labelHidden
@@ -400,7 +409,10 @@ function ComposerArea() {
       </Link>
     );
   } else if (full) {
-    notice = t("This chat has reached 50 turns. Start a new chat to continue.");
+    notice = t(
+      "This chat has reached {{ count }} turns. Start a new chat to continue.",
+      { count: maxChatTurns }
+    );
   } else {
     return <Composer />;
   }
@@ -442,7 +454,7 @@ function Footer() {
     try {
       await action(chatId);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(errToString(err));
     } finally {
       setBusy(false);
     }

@@ -21,7 +21,6 @@ import {
   CircleNotchIcon as Loader2Icon,
   DotsThreeIcon as MoreHorizontalIcon,
   PencilSimpleIcon as PencilIcon,
-  PlusIcon,
   MagnifyingGlassIcon as SearchIcon,
   TrashIcon,
 } from "@phosphor-icons/react";
@@ -39,12 +38,11 @@ import {
   type FC,
 } from "react";
 
-// fihub: the registry thread list with translated labels, without archiving,
-// and with a callback when a thread is chosen or a new one started.
+// fihub: the registry thread list with translated labels, without archiving
+// or a New button, and with a callback when a thread is chosen.
 
 /** The labels of the thread list, for translation. */
 export type ThreadListLabels = {
-  newThread: string;
   search: string;
   untitled: string;
   empty: string;
@@ -60,8 +58,10 @@ export type ThreadListLabels = {
 
 type ThreadListOptions = {
   labels: ThreadListLabels;
-  /** Called when a thread is chosen or a new one is started. */
+  /** Called when a thread is chosen. */
   onSelect?: () => void;
+  /** The longest title that a rename accepts. */
+  maxTitleLength?: number;
 };
 
 const ThreadListContext = createContext<ThreadListOptions | undefined>(
@@ -318,44 +318,6 @@ const ThreadListItemGroups: FC<{ searchQuery?: string }> = ({
   ));
 };
 
-export const ThreadListNew = forwardRef<
-  HTMLButtonElement,
-  ComponentPropsWithoutRef<typeof Button> & { labelClassName?: string }
->(({ className, labelClassName, children, ...props }, ref) => {
-  const { labels } = useThreadListOptions();
-  return (
-    <ThreadListPrimitive.New asChild>
-      <Button
-        ref={ref}
-        variant="ghost"
-        data-slot="aui_thread-list-new"
-        className={cn(
-          "hover:bg-muted data-active:bg-muted h-8 justify-start gap-2 rounded-md px-2.5 text-sm font-normal",
-          className
-        )}
-        {...props}
-      >
-        {children ?? (
-          <>
-            <PlusIcon
-              data-slot="aui_thread-list-new-icon"
-              className="size-4 shrink-0"
-            />
-            <span
-              data-slot="aui_thread-list-new-label"
-              className={cn("whitespace-nowrap", labelClassName)}
-            >
-              {labels.newThread}
-            </span>
-          </>
-        )}
-      </Button>
-    </ThreadListPrimitive.New>
-  );
-});
-
-ThreadListNew.displayName = "ThreadListNew";
-
 const ThreadListSkeleton: FC = () => {
   const { labels } = useThreadListOptions();
   return (
@@ -439,7 +401,7 @@ export const ThreadListItem: FC = () => {
 const ThreadListItemRename: FC<{
   onDone: (restoreFocus: boolean) => void;
 }> = ({ onDone }) => {
-  const { labels } = useThreadListOptions();
+  const { labels, maxTitleLength } = useThreadListOptions();
   const aui = useAui();
   const title = useAuiState((s) => s.threadListItem.title) ?? "";
   const [value, setValue] = useState(title);
@@ -484,6 +446,7 @@ const ThreadListItemRename: FC<{
     <Input
       autoFocus
       data-slot="aui_thread-list-item-rename"
+      maxLength={maxTitleLength}
       aria-label={labels.rename}
       value={value}
       className="h-7 min-w-0 flex-1 ps-2.5 pe-9 text-sm"

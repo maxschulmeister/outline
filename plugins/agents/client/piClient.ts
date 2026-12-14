@@ -14,9 +14,12 @@ import {
 import { t } from "i18next";
 import { createContext, useContext } from "react";
 import { CSRF } from "@shared/constants";
+import { errToString } from "@shared/utils/error";
 import Storage from "@shared/utils/Storage";
+import { setPersistedState } from "~/hooks/usePersistedState";
 import { client } from "~/utils/ApiClient";
 import { getCSRFToken } from "~/utils/csrf";
+import { NotFoundError } from "~/utils/errors";
 import {
   isThinkingLevel,
   resolveThinkingLevel,
@@ -47,7 +50,13 @@ export interface AgentClient extends PiClient {
    */
   getSettings: () => AgentSettings | undefined;
   /**
-   * Loads the settings again.
+   * Returns why the settings did not load, until they load.
+   *
+   * @returns the error message.
+   */
+  getSettingsError: () => string | undefined;
+  /**
+   * Loads the settings again; calls while a load runs share it.
    *
    * @returns the settings.
    */
@@ -92,7 +101,8 @@ interface Run {
   prompt: string;
 }
 
-const thinkingKey = "agents-thinking-level";
+/** The storage key of the preferred reasoning level. */
+export const thinkingLevelKey = "agents-thinking-level";
 
 /**
  * Creates the client that connects assistant-ui's Pi runtime to the agents
@@ -104,6 +114,7 @@ const thinkingKey = "agents-thinking-level";
  */
 export function createAgentClient(): AgentClient {
   let settings: AgentSettings | undefined;
+  let settingsError: string | undefined;
   let settingsRequest: Promise<AgentSettings> | undefined;
   const chats = new Map<string, Chat>();
   const extras = new Map<string, ChatExtras>();
@@ -115,20 +126,32 @@ export function createAgentClient(): AgentClient {
   const notifyStore = () => storeListeners.forEach((listener) => listener());
 
   const loadSettings = () => {
-    settingsRequest = client
+    settingsRequest ??= client
       .post<{ data: AgentSettings }>("/agents.settings", {})
-      .then(({ data }) => {
-        settings = data;
-        notifyStore();
-        return data;
+      .then(
+        ({ data }) => {
+          settings = data;
+          settingsError = undefined;
+          notifyStore();
+          return data;
+        },
+        (err) => {
+          settingsError = errToString(err);
+          notifyStore();
+          throw err;
+        }
+      )
+      .finally(() => {
+        settingsRequest = undefined;
       });
     return settingsRequest;
   };
 
-  const ensureSettings = () => settingsRequest ?? loadSettings();
+  const ensureSettings = () =>
+    settings ? Promise.resolve(settings) : loadSettings();
 
   const preferredThinking = (): ThinkingLevel => {
-    const stored = Storage.get(thinkingKey);
+    const stored = Storage.get(thinkingLevelKey);
     return typeof stored === "string" && isThinkingLevel(stored)
       ? stored
       : "medium";
@@ -224,6 +247,15 @@ export function createAgentClient(): AgentClient {
     return data;
   };
 
+  const returnPrompt = (threadId: string, prompt: string | undefined) => {
+    extras.set(threadId, {
+      canUndo: false,
+      ...extras.get(threadId),
+      returnedPrompt: prompt,
+    });
+    notifyStore();
+  };
+
   /** Ends a run without an answer and returns its prompt to the composer. */
   const endRun = (threadId: string, lastError?: string) => {
     const run = runs.get(threadId);
@@ -231,12 +263,7 @@ export function createAgentClient(): AgentClient {
       return;
     }
     runs.delete(threadId);
-    extras.set(threadId, {
-      canUndo: false,
-      ...extras.get(threadId),
-      returnedPrompt: run.prompt,
-    });
-    notifyStore();
+    returnPrompt(threadId, run.prompt);
     const chat = chats.get(threadId);
     if (chat) {
       emit(threadId, {
@@ -323,8 +350,24 @@ export function createAgentClient(): AgentClient {
     }
   };
 
+  const postChatAction = async (
+    path: "/agents.undo" | "/agents.apply",
+    threadId: string
+  ) => {
+    const chat = chats.get(threadId);
+    if (!chat) {
+      return;
+    }
+    const { data } = await client.post<{ data: Chat }>(path, {
+      id: threadId,
+      messageCount: chat.messages.length,
+    });
+    saveChat(data);
+  };
+
   return {
     getSettings: () => settings,
+    getSettingsError: () => settingsError,
     loadSettings,
     getExtras: (threadId) => extras.get(threadId),
     takeReturnedPrompt: (threadId) => {
@@ -363,6 +406,7 @@ export function createAgentClient(): AgentClient {
       saveChat(data);
       if (input?.initialMessage) {
         await this.sendMessage(data.id, input.initialMessage);
+        return this.getThread(data.id);
       }
       return snapshotOf(data);
     },
@@ -423,30 +467,28 @@ export function createAgentClient(): AgentClient {
           signal: controller.signal,
         });
         if (!response.ok) {
-          const { message } = await response.json();
-          throw new Error(message);
+          // A proxy in front of the server may answer with an HTML page.
+          const body: { message?: string } = await response
+            .json()
+            .catch(() => ({}));
+          throw new Error(
+            body.message ??
+              t("The response ended unexpectedly. Please try again.")
+          );
         }
       } catch (err) {
         runs.delete(threadId);
         if (controller.signal.aborted) {
-          extras.set(threadId, {
-            canUndo: false,
-            ...extras.get(threadId),
-            returnedPrompt: input.content,
-          });
-          notifyStore();
+          returnPrompt(threadId, input.content);
           emit(threadId, { type: "agent_end", cancelledBeforeStart: true });
           return;
         }
         throw err;
       }
 
-      extras.set(threadId, {
-        canUndo: false,
-        patch: undefined,
-        returnedPrompt: undefined,
-      });
-      notifyStore();
+      // The panel hides undo and review while the run lasts, and a stopped run
+      // keeps them for the turn before.
+      returnPrompt(threadId, undefined);
       emit(threadId, { type: "agent_start" });
       emit(threadId, {
         type: "message_start",
@@ -489,7 +531,6 @@ export function createAgentClient(): AgentClient {
         { provider: input.provider, model: input.modelId }
       );
       settings = data;
-      settingsRequest = Promise.resolve(data);
       notifyStore();
       const chat = chats.get(threadId);
       if (chat && !runs.has(threadId)) {
@@ -498,7 +539,7 @@ export function createAgentClient(): AgentClient {
     },
 
     async setThinkingLevel(threadId, level: PiThinkingLevel) {
-      Storage.set(thinkingKey, level);
+      setPersistedState(thinkingLevelKey, level);
       emit(threadId, { type: "thinking_level_changed", level });
     },
 
@@ -519,12 +560,19 @@ export function createAgentClient(): AgentClient {
     },
 
     async deleteThread(threadId) {
-      runs.get(threadId)?.controller.abort();
-      await client.post("/agents.delete", { id: threadId }).catch(() => {
+      // Removed before stopping it, so that the stop does not return the prompt.
+      const run = runs.get(threadId);
+      runs.delete(threadId);
+      run?.controller.abort();
+      await client.post("/agents.delete", { id: threadId }).catch((err) => {
         // A chat that is already gone is deleted.
+        if (!(err instanceof NotFoundError)) {
+          throw err;
+        }
       });
       chats.delete(threadId);
       extras.delete(threadId);
+      sequences.delete(threadId);
       notifyStore();
     },
 
@@ -537,46 +585,41 @@ export function createAgentClient(): AgentClient {
       set.add(listener);
       listeners.set(threadId, set);
       if (options?.includeSnapshot !== false && !runs.has(threadId)) {
-        void this.getThread(threadId).then((snapshot) => {
-          // A run that started meanwhile streams the newer state itself.
-          if (set.has(listener) && !runs.has(threadId)) {
-            listener({
-              type: "snapshot",
-              snapshot,
-              threadId,
-              seq: sequences.get(threadId) ?? 0,
-            });
+        this.getThread(threadId).then(
+          (snapshot) => {
+            // A run that started meanwhile streams the newer state itself.
+            if (set.has(listener) && !runs.has(threadId)) {
+              listener({
+                type: "snapshot",
+                snapshot,
+                threadId,
+                seq: sequences.get(threadId) ?? 0,
+              });
+            }
+          },
+          (err) => {
+            if (set.has(listener)) {
+              listener({
+                type: "error",
+                error: errToString(err),
+                threadId,
+                seq: sequences.get(threadId) ?? 0,
+              });
+            }
           }
-        });
+        );
       }
       return () => {
         set.delete(listener);
+        if (set.size === 0) {
+          listeners.delete(threadId);
+        }
       };
     },
 
-    undo: async (threadId) => {
-      const chat = chats.get(threadId);
-      if (!chat) {
-        return;
-      }
-      const { data } = await client.post<{ data: Chat }>("/agents.undo", {
-        id: threadId,
-        messageCount: chat.messages.length,
-      });
-      saveChat(data);
-    },
+    undo: (threadId) => postChatAction("/agents.undo", threadId),
 
-    apply: async (threadId) => {
-      const chat = chats.get(threadId);
-      if (!chat) {
-        return;
-      }
-      const { data } = await client.post<{ data: Chat }>("/agents.apply", {
-        id: threadId,
-        messageCount: chat.messages.length,
-      });
-      saveChat(data);
-    },
+    apply: (threadId) => postChatAction("/agents.apply", threadId),
   };
 }
 

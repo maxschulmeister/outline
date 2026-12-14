@@ -3,6 +3,7 @@ import { TextSelection, type EditorState } from "prosemirror-state";
 import { act, Activity, Suspense, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
+import { toast } from "sonner";
 import { ThemeProvider } from "styled-components";
 import { light } from "@shared/styles/theme";
 import { createEditorState, parser, serializer } from "@shared/test/editor";
@@ -579,6 +580,63 @@ describe("Agents", () => {
     expect(draft()).toBe("Question");
   });
 
+  it("keeps the last edit's undo and review when the next prompt is stopped", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof window.fetch>().mockImplementation((_url, init) => {
+        // The server accepts the prompt and streams until the request stops.
+        const stream = new TransformStream();
+        init?.signal?.addEventListener("abort", () => {
+          void stream.writable.abort(new Error("Aborted"));
+        });
+        return Promise.resolve(new Response(stream.readable));
+      })
+    );
+    api({ [chat.id]: { ...chat, canUndo: true } });
+    await render();
+    await openChat(chat.title);
+    expect(getButton("Undo").disabled).toBe(false);
+    type("More");
+    await click("Send");
+    await click("Stop");
+    await nextFrame();
+    expect(draft()).toBe("More");
+    expect(getButton("Undo").disabled).toBe(false);
+    expect(container.textContent).toContain(chat.patch.findText);
+  });
+
+  it("loads the settings once when the panel opens, also across the chat list", async () => {
+    await render();
+    await openChat("New chat");
+    const settingsCalls = () =>
+      vi
+        .mocked(client.post)
+        .mock.calls.filter(([path]) => path === "/agents.settings");
+    expect(settingsCalls()).toHaveLength(1);
+  });
+
+  it("recovers from a failed settings request without reopening the panel", async () => {
+    let failures = 1;
+    api(
+      { [chat.id]: chat },
+      {
+        "/agents.settings": () => {
+          if (failures-- > 0) {
+            throw new Error("Offline");
+          }
+          return { data: settings };
+        },
+      }
+    );
+    await render();
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+      "Offline"
+    );
+    await openChat(chat.title);
+    expect(container.textContent).toContain(chat.patch.findText);
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
   it("resumes a saved chat from the history, sends its version, and deletes it", async () => {
     const fetch = vi
       .fn<typeof window.fetch>()
@@ -1100,6 +1158,44 @@ describe("Agents", () => {
       model: "gpt-6.3-astra",
     });
     expect(trigger.textContent).toContain("GPT-6.3-Astra");
+  });
+
+  it("reports a model change that fails and keeps the current model", async () => {
+    const initial = {
+      ...settings,
+      connected: ["chatgpt"],
+      provider: "chatgpt",
+      model: "gpt-6.1-sol",
+      chatgpt: {
+        email: "me@example.com",
+        models: [
+          { value: "gpt-6.1-sol", label: "GPT-6.1-Sol" },
+          { value: "gpt-6.3-astra", label: "GPT-6.3-Astra" },
+        ],
+      },
+    };
+    const error = vi.spyOn(toast, "error");
+    api(
+      {},
+      {
+        "/agents.settings": () => ({ data: initial }),
+        "/agents.configure": () => {
+          throw new Error("Too many requests");
+        },
+      }
+    );
+    await render();
+    const trigger = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Model"]'
+    );
+    assert(trigger);
+
+    await selectRadixOption(trigger, "GPT-6.3-Astra");
+
+    expect(error).toHaveBeenCalledWith("Too many requests");
+    expect(
+      container.querySelector('button[aria-label="Model"]')?.textContent
+    ).toContain("GPT-6.1-Sol");
   });
 
   it("selects reasoning level inline and sends it with the prompt", async () => {

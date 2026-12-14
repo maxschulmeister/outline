@@ -240,13 +240,13 @@ export async function runSession(
   }
 
   const turnLimit = hasExtensions ? maxExtensionTurns : maxTurns;
+  const updates = throttledUpdates(onEvent);
 
   try {
     let textSize = 0;
     let reasoningSize = 0;
     let turns = 0;
     let exceeded = false;
-    const forward = throttledUpdates(onEvent);
     session.subscribe((event) => {
       if (
         event.type === "message_start" &&
@@ -275,15 +275,18 @@ export async function runSession(
       }
 
       // Nothing past a limit reaches the client.
-      if (!exceeded) {
-        forward(toStreamEvent(event, input.prompt));
+      const streamEvent = exceeded
+        ? undefined
+        : toStreamEvent(event, input.prompt);
+      if (streamEvent) {
+        updates.send(streamEvent);
       }
     });
     const start = session.messages.length;
     await session.prompt(selectionsForModel(input.prompt), {
       expandPromptTemplates: false,
     });
-    forward(undefined);
+    updates.flush();
     const last = session.messages.at(-1);
     if (last?.role !== "assistant" || last.stopReason !== "stop" || exceeded) {
       throw new Error("Agent failed");
@@ -308,6 +311,8 @@ export async function runSession(
     }
     return { messages };
   } finally {
+    // A held update must not follow a failed run.
+    updates.cancel();
     if (hasExtensions) {
       await session.extensionRunner
         .emit({ type: "session_shutdown", reason: "quit" })
@@ -475,27 +480,31 @@ function truncate(text: string, max: number) {
 }
 
 /**
- * Forwards events, sending the streaming message at most every 50 ms. Pass
- * undefined to send a held update.
+ * Forwards events, sending the streaming message at most every 50 ms.
  *
  * @param onEvent receives the events.
- * @returns the forwarder.
+ * @returns `send` for each event, `flush` to send a held update, and `cancel`
+ * to drop it.
  */
 function throttledUpdates(onEvent: (event: AgentStreamEvent) => void) {
   let held: AgentStreamEvent | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let sentAt = 0;
-  const flush = () => {
+  const cancel = () => {
     clearTimeout(timer);
     timer = undefined;
-    if (held) {
-      onEvent(held);
-      held = undefined;
+    held = undefined;
+  };
+  const flush = () => {
+    const event = held;
+    cancel();
+    if (event) {
+      onEvent(event);
       sentAt = Date.now();
     }
   };
-  return (event: AgentStreamEvent | undefined) => {
-    if (event?.type === "message_update") {
+  const send = (event: AgentStreamEvent) => {
+    if (event.type === "message_update") {
       held = event;
       if (Date.now() - sentAt >= updateIntervalMs) {
         flush();
@@ -506,14 +515,14 @@ function throttledUpdates(onEvent: (event: AgentStreamEvent) => void) {
     }
 
     // An end replaces any held update.
-    if (event?.type === "message_end") {
-      held = undefined;
+    if (event.type === "message_end") {
+      cancel();
+    } else {
+      flush();
     }
-    flush();
-    if (event) {
-      onEvent(event);
-    }
+    onEvent(event);
   };
+  return { send, flush, cancel };
 }
 
 const updateIntervalMs = 50;

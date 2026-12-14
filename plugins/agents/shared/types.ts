@@ -189,6 +189,9 @@ export interface ChatSummary {
 /** The number of prompts after which a chat is full. */
 export const maxChatTurns = 50;
 
+/** The longest chat title, in characters. */
+export const maxChatTitleLength = 80;
+
 export interface Chat extends ChatSummary {
   documentId: string;
   messages: AgentMessage[];

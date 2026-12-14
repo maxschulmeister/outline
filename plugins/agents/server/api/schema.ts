@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { BaseSchema } from "@server/routes/api/schema";
-import { THINKING_LEVELS } from "../../shared/types";
+import { maxChatTitleLength, THINKING_LEVELS } from "../../shared/types";
 
 export const list = BaseSchema.extend({
   body: z.object({ documentId: z.uuid() }),
@@ -11,7 +11,7 @@ export const create = list;
 export const rename = BaseSchema.extend({
   body: z.strictObject({
     id: z.uuid(),
-    title: z.string().trim().min(1).max(80),
+    title: z.string().trim().min(1).max(maxChatTitleLength),
   }),
 });
 
