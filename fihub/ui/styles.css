@@ -18,6 +18,13 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* Hairline borders and popup rings, as the stylis plugin in hairlines.ts draws
+   upstream's. Browsers draw at least one device pixel. */
+@theme {
+  --default-border-width: 0.5px;
+  --ring-width-1: 0.5px;
+}
+
 @theme inline {
   --font-sans: var(--ui-font);
   --font-heading: var(--ui-font);
