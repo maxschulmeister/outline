@@ -108,21 +108,23 @@ describe("checkOverrides", () => {
 
 describe("renderTypes", () => {
   it("checks each override against the upstream module it replaces", () => {
-    expect(
-      renderTypes([
-        "app/components/Tooltip.tsx",
-        "app/components/Menu/index.tsx",
-      ])
-    ).toContain(
+    const types = renderTypes([
+      "app/components/Tooltip.tsx",
+      "app/components/Menu/index.tsx",
+    ]);
+
+    expect(types).toContain(
       [
-        `  Matches<`,
-        `    typeof import("./overrides/app/components/Tooltip"),`,
-        `    typeof import("@upstream/app/components/Tooltip")`,
-        `  >,`,
-        `  Matches<`,
-        `    typeof import("./overrides/app/components/Menu/index"),`,
-        `    typeof import("@upstream/app/components/Menu/index")`,
-        `  >,`,
+        `import type * as Override0 from "./overrides/app/components/Tooltip";`,
+        `import type * as Upstream0 from "@upstream/app/components/Tooltip";`,
+        `import type * as Override1 from "./overrides/app/components/Menu/index";`,
+        `import type * as Upstream1 from "@upstream/app/components/Menu/index";`,
+      ].join("\n")
+    );
+    expect(types).toContain(
+      [
+        `  Matches<typeof Override0, typeof Upstream0>,`,
+        `  Matches<typeof Override1, typeof Upstream1>,`,
       ].join("\n")
     );
   });
