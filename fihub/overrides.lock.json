@@ -8,6 +8,8 @@
   "app/components/Tooltip.tsx": "55e9cfe3c4a2987b3a8c66692848861ad608e633",
   "app/components/TooltipContext.tsx": "997ca0337c6f3e2c7182ea4071fe8731ad83a7e2",
   "app/components/primitives/InputSelect.tsx": "1242ce69d5fbfc0936e1b7d3eee5705f3d7fc747",
+  "app/components/primitives/components/InputSelect.tsx": "31a698dfc344a0758436e0c8ef22a6ac2f49248a",
   "app/components/primitives/components/Menu.tsx": "179bc7d993fc477169edf7266f9c6cf359daf1ed",
+  "app/scenes/Document/components/SidebarLayout.tsx": "2a9306632a8e8722e376a0ee45b797f607bff590",
   "shared/styles/theme.ts": "0005fe70a29971511ad693f29e527c35f04493c4"
 }

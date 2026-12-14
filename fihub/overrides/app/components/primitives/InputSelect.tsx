@@ -1,7 +1,7 @@
 import * as SelectPrimitive from "@ui-sdk/react/select";
 import * as React from "react";
 import type { Props as ButtonProps } from "~/components/Button";
-import { SelectButton } from "~/components/primitives/components/InputSelect";
+import { SelectButton } from "@fihub/overrides/app/components/primitives/components/InputSelect";
 import { focusProps, portalContainer } from "@fihub/radix/popup";
 import {
   SelectContent,
@@ -12,8 +12,8 @@ import {
   SelectValue,
 } from "@fihub/ui/components/select";
 
-// fihub: the shadcn select on UI SDK in place of the Radix select, with the
-// upstream trigger button. Same exports and props as upstream.
+// fihub: the shadcn select on UI SDK in place of the Radix select. Same exports
+// and props as upstream.
 
 interface RootProps {
   open?: boolean;
@@ -93,7 +93,7 @@ function InputSelectTrigger(props: InputSelectTriggerProps) {
   return (
     <SelectPrimitive.SelectTrigger
       ref={ref}
-      render={<SelectButton neutral disclosure $nude={nude} {...buttonProps} />}
+      render={<SelectButton nude={nude} {...buttonProps} />}
     >
       {displayValue !== undefined ? (
         <>{displayValue}</>
@@ -117,7 +117,7 @@ function InputSelectContent({ ref, onCloseAutoFocus, ...props }: ContentProps) {
       ref={ref}
       alignItemWithTrigger={false}
       align="start"
-      className="max-h-[min(350px,var(--available-height))] max-w-[400px] p-1"
+      className="max-h-[min(350px,var(--available-height))] w-auto min-w-(--anchor-width) max-w-[400px] p-1"
       finalFocus={focusProps({ onCloseAutoFocus }).finalFocus}
       {...props}
     />

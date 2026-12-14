@@ -18,10 +18,14 @@ import type * as Override7 from "./overrides/app/components/TooltipContext";
 import type * as Upstream7 from "@upstream/app/components/TooltipContext";
 import type * as Override8 from "./overrides/app/components/primitives/InputSelect";
 import type * as Upstream8 from "@upstream/app/components/primitives/InputSelect";
-import type * as Override9 from "./overrides/app/components/primitives/components/Menu";
-import type * as Upstream9 from "@upstream/app/components/primitives/components/Menu";
-import type * as Override10 from "./overrides/shared/styles/theme";
-import type * as Upstream10 from "@upstream/shared/styles/theme";
+import type * as Override9 from "./overrides/app/components/primitives/components/InputSelect";
+import type * as Upstream9 from "@upstream/app/components/primitives/components/InputSelect";
+import type * as Override10 from "./overrides/app/components/primitives/components/Menu";
+import type * as Upstream10 from "@upstream/app/components/primitives/components/Menu";
+import type * as Override11 from "./overrides/app/scenes/Document/components/SidebarLayout";
+import type * as Upstream11 from "@upstream/app/scenes/Document/components/SidebarLayout";
+import type * as Override12 from "./overrides/shared/styles/theme";
+import type * as Upstream12 from "@upstream/shared/styles/theme";
 
 export type Matches<Override extends Upstream, Upstream> = [Override, Upstream];
 
@@ -37,4 +41,6 @@ export type OverrideChecks = [
   Matches<typeof Override8, typeof Upstream8>,
   Matches<typeof Override9, typeof Upstream9>,
   Matches<typeof Override10, typeof Upstream10>,
+  Matches<typeof Override11, typeof Upstream11>,
+  Matches<typeof Override12, typeof Upstream12>,
 ];
