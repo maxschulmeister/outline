@@ -23,9 +23,10 @@ interface StateProps {
 /** A Phosphor icon and, optionally, its weight. */
 type Drawing = [PhosphorIcon] | [PhosphorIcon, IconWeight];
 
-// outline-icons draw a glyph of about 16px inside a 24px box. A wider view box
-// gives Phosphor glyphs the same margin, so they keep their visual size.
-const VIEW_BOX = "-36 -36 328 328";
+// Icons keep outline-icons' 24px box, so layouts do not move, and draw a
+// Phosphor glyph of about 13px with a 1px stroke inside it: fine next to 14px
+// text and sharp at 1x.
+const VIEW_BOX = "-52 -52 360 360";
 
 const render = (
   [Glyph, weight = "regular"]: Drawing,

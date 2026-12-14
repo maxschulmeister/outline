@@ -15,5 +15,6 @@
   "app/scenes/Document/components/SidebarLayout.tsx": "2a9306632a8e8722e376a0ee45b797f607bff590",
   "app/scenes/Search/components/SearchInput.tsx": "1d64e47273f054f3eae5d53609767a7b7b02fecc",
   "app/scenes/Settings/components/ImageInput.tsx": "f17f02f383b5f51cdd1073bc2dfcf07f93f1b89e",
+  "shared/components/EmojiIcon.tsx": "88233d61d77c2a2e77158075a15fa7ad0447214f",
   "shared/styles/theme.ts": "0005fe70a29971511ad693f29e527c35f04493c4"
 }
