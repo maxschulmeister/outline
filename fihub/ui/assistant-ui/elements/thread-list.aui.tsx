@@ -77,7 +77,8 @@ const useThreadListOptions = () => {
 };
 
 /**
- * Searchable list of threads grouped by date, with a button for a new one.
+ * Searchable list of threads grouped by date. Item text lines up with the
+ * list's edge, and item backgrounds reach past it.
  *
  * @param props the labels and the selection callback.
  * @returns the thread list.
@@ -89,11 +90,13 @@ export const ThreadList: FC<ThreadListOptions> = (options) => {
   return (
     <ThreadListContext.Provider value={options}>
       <ThreadListRoot>
-        <ThreadListNew onClick={options.onSelect} />
         {hasThreads && (
           <ThreadListSearch value={search} onValueChange={setSearch} />
         )}
-        <ThreadListItems searchQuery={hasThreads ? search : ""} />
+        <ThreadListItems
+          className="-mx-2.5"
+          searchQuery={hasThreads ? search : ""}
+        />
       </ThreadListRoot>
     </ThreadListContext.Provider>
   );
@@ -108,7 +111,7 @@ export const ThreadListSearch = forwardRef<
 >(({ className, value, onValueChange, ...props }, ref) => {
   const { labels } = useThreadListOptions();
   return (
-    <div data-slot="aui_thread-list-search" className="relative px-0.5 py-1">
+    <div data-slot="aui_thread-list-search" className="relative pb-1">
       <SearchIcon
         data-slot="aui_thread-list-search-icon"
         className="text-muted-foreground pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2"

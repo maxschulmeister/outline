@@ -1,10 +1,9 @@
 import { observer } from "mobx-react";
-import { CloseIcon } from "outline-icons";
+import { XIcon } from "@phosphor-icons/react";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 import styled from "styled-components";
 import { s, ellipsis } from "@shared/styles";
-import Button from "~/components/Button";
 import Flex from "~/components/Flex";
 import { HEADER_HEIGHT } from "~/components/Header";
 import { PortalContext } from "~/components/Portal";
@@ -19,9 +18,11 @@ import {
 } from "~/components/primitives/Drawer";
 import useMobile from "~/hooks/useMobile";
 import { draggableOnDesktop } from "~/styles";
+import { Button } from "@fihub/ui/components/button";
 
 // fihub: upstream's sidebar panel, closed with an X like shadcn's sheet
-// instead of an arrow.
+// instead of an arrow. The header keeps a 16px edge on both sides, and the
+// title may hold controls of its own.
 
 type Props = Omit<React.HTMLAttributes<HTMLDivElement>, "title"> & {
   /* The title of the sidebar */
@@ -65,14 +66,17 @@ function SidebarLayout({ title, onClose, children, scrollable = true }: Props) {
   const inner = (
     <>
       <Header>
-        <Title>{title}</Title>
+        <Title $text={typeof title === "string"}>{title}</Title>
         <Tooltip content={t("Close")} shortcut="Esc">
           <Button
-            icon={<CloseIcon />}
+            variant="ghost"
+            size="icon-sm"
+            className="-me-1.5"
+            aria-label={t("Close")}
             onClick={onClose}
-            borderOnHover
-            neutral
-          />
+          >
+            <XIcon />
+          </Button>
         </Tooltip>
       </Header>
       {content}
@@ -86,15 +90,12 @@ function SidebarLayout({ title, onClose, children, scrollable = true }: Props) {
   return <Aside>{inner}</Aside>;
 }
 
-const Title = styled(Flex)`
-  ${ellipsis()}
+const Title = styled.div<{ $text: boolean }>`
+  ${(props) => (props.$text ? ellipsis() : "display: flex; align-items: center;")}
   font-size: 16px;
   font-weight: 600;
-  text-align: center;
-  align-items: center;
-  justify-content: flex-start;
   user-select: none;
-  width: 0;
+  min-width: 0;
   flex-grow: 1;
 `;
 
@@ -102,8 +103,9 @@ const Header = styled(Flex)`
   ${draggableOnDesktop()}
   align-items: center;
   position: relative;
+  gap: 4px;
   padding-block: 12px;
-  padding-inline: 16px 12px;
+  padding-inline: 16px;
   min-height: ${HEADER_HEIGHT}px;
   color: ${s("text")};
   flex-shrink: 0;

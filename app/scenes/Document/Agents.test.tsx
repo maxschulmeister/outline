@@ -39,7 +39,15 @@ vi.mock("~/hooks/useCurrentTeam", () => ({
 }));
 vi.mock("~/hooks/useCurrentUser", () => ({ default: () => ({}) }));
 vi.mock("./components/SidebarLayout", () => ({
-  default: ({ children }: React.PropsWithChildren) => children,
+  default: ({
+    title,
+    children,
+  }: React.PropsWithChildren<{ title: React.ReactNode }>) => (
+    <>
+      {title}
+      {children}
+    </>
+  ),
 }));
 vi.mock("~/components/Scene", () => ({
   default: ({ children }: React.PropsWithChildren) => children,

@@ -6,10 +6,7 @@ import {
 } from "@assistant-ui/react";
 import { LexicalComposerInput } from "@assistant-ui/react-lexical";
 import { usePiRuntime, usePiRuntimeExtras } from "@assistant-ui/react-pi";
-import {
-  ClockCounterClockwiseIcon,
-  NotePencilIcon,
-} from "@phosphor-icons/react";
+import { CaretDownIcon, NotePencilIcon } from "@phosphor-icons/react";
 import {
   createContext,
   useContext,
@@ -22,6 +19,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { InputSelect } from "~/components/InputSelect";
+import Tooltip from "~/components/Tooltip";
 import { useSplitView } from "~/components/SplitView/context";
 import useKeyDown from "~/hooks/useKeyDown";
 import usePersistedState from "~/hooks/usePersistedState";
@@ -55,7 +53,6 @@ import {
   type ThreadComponents,
 } from "@fihub/ui/assistant-ui/elements/thread.aui";
 import { ThreadList } from "@fihub/ui/assistant-ui/elements/thread-list.aui";
-import { TooltipIconButton } from "@fihub/ui/assistant-ui/elements/tooltip-icon-button";
 import { Button } from "@fihub/ui/components/button";
 
 /**
@@ -66,32 +63,51 @@ import { Button } from "@fihub/ui/components/button";
  * @returns the agent sidebar.
  */
 export function AgentPanel({ document }: { document: Document }) {
-  const { t } = useTranslation();
   const { ui } = useStores();
   const { pane } = useSplitView();
   const handleClose = () => ui.setRightSidebar(null, pane);
   useKeyDown("Escape", handleClose);
 
   return (
-    <SidebarLayout title={t("Agents")} onClose={handleClose} scrollable={false}>
-      <AgentRuntime documentId={document.id} />
-    </SidebarLayout>
+    <AgentRuntime documentId={document.id}>
+      <SidebarLayout
+        title={<ChatHeader />}
+        onClose={handleClose}
+        scrollable={false}
+      >
+        <Conversation />
+      </SidebarLayout>
+    </AgentRuntime>
   );
 }
 
 const DocumentIdContext = createContext("");
 
-function AgentRuntime({ documentId }: { documentId: string }) {
+/** Whether the panel shows the open chat or the list of chats. */
+const ViewContext = createContext<{
+  history: boolean;
+  setHistory: (history: boolean) => void;
+}>({ history: false, setHistory: () => {} });
+
+function AgentRuntime({
+  documentId,
+  children,
+}: {
+  documentId: string;
+  children: ReactNode;
+}) {
   const agentClient = useAgentClient();
   const runtime = usePiRuntime({
     client: agentClient,
     workspacePath: documentId,
   });
+  const [history, setHistory] = useState(false);
+  const view = useMemo(() => ({ history, setHistory }), [history]);
 
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <DocumentIdContext.Provider value={documentId}>
-        <Conversation />
+        <ViewContext.Provider value={view}>{children}</ViewContext.Provider>
       </DocumentIdContext.Provider>
     </AssistantRuntimeProvider>
   );
@@ -124,10 +140,49 @@ function useChatId() {
   );
 }
 
+/** The panel title: the open chat, which toggles the chat list, and a new chat. */
+function ChatHeader() {
+  const { t } = useTranslation();
+  const aui = useAui();
+  const { history, setHistory } = useContext(ViewContext);
+  const title = useAuiState(
+    (s) =>
+      s.threads.threadItems.find((item) => item.id === s.threads.mainThreadId)
+        ?.title
+  );
+
+  return (
+    <div className="flex min-w-0 flex-1 items-center gap-1">
+      <Button
+        variant="ghost"
+        aria-pressed={history}
+        className="group/title -ms-[11px] min-w-0 gap-1 text-base font-semibold aria-pressed:bg-muted"
+        onClick={() => setHistory(!history)}
+      >
+        <span className="truncate">{title || t("New chat")}</span>
+        <CaretDownIcon className="size-3.5 text-muted-foreground transition-transform group-aria-pressed/title:rotate-180" />
+      </Button>
+      <span className="flex-1" />
+      <Tooltip content={t("New chat")}>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={t("New chat")}
+          onClick={() => {
+            aui.threads.switchToNewThread();
+            setHistory(false);
+          }}
+        >
+          <NotePencilIcon />
+        </Button>
+      </Tooltip>
+    </div>
+  );
+}
+
 function Conversation() {
   const { t } = useTranslation();
-  const [view, setView] = useState<"thread" | "history">("thread");
-  const aui = useAui();
+  const { history, setHistory } = useContext(ViewContext);
 
   const threadLabels = useMemo(
     () => ({
@@ -159,48 +214,15 @@ function Conversation() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col text-sm wrap-anywhere">
-      <div className="flex items-center gap-1 px-3 pb-2">
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-pressed={view === "history"}
-          className="min-w-0 aria-pressed:bg-muted"
-          onClick={() => setView(view === "history" ? "thread" : "history")}
-        >
-          <ClockCounterClockwiseIcon />
-          <ChatTitle />
-        </Button>
-        <span className="flex-1" />
-        <TooltipIconButton
-          tooltip={t("New chat")}
-          className="size-7"
-          onClick={() => {
-            aui.threads.switchToNewThread();
-            setView("thread");
-          }}
-        >
-          <NotePencilIcon />
-        </TooltipIconButton>
-      </div>
-      {view === "history" ? (
-        <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
-          <ThreadList labels={listLabels} onSelect={() => setView("thread")} />
+      {history ? (
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
+          <ThreadList labels={listLabels} onSelect={() => setHistory(false)} />
         </div>
       ) : (
         <Thread components={threadComponents} labels={threadLabels} />
       )}
     </div>
   );
-}
-
-function ChatTitle() {
-  const { t } = useTranslation();
-  const title = useAuiState(
-    (s) =>
-      s.threads.threadItems.find((item) => item.id === s.threads.mainThreadId)
-        ?.title
-  );
-  return <span className="truncate">{title || t("New chat")}</span>;
 }
 
 function Welcome() {
