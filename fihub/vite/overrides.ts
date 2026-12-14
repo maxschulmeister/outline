@@ -12,11 +12,15 @@ export const FIHUB_PREFIX = "@fihub/";
 /** Packages that fork modules replace, by import specifier. */
 export const PACKAGES: Record<string, string> = {
   "outline-icons": "fihub/icons/index.tsx",
+  "radix-ui/collapsible": "fihub/radix/collapsible.tsx",
   "radix-ui/context-menu": "fihub/radix/context-menu.tsx",
   "radix-ui/direction": "fihub/radix/direction.tsx",
   "radix-ui/dropdown-menu": "fihub/radix/dropdown-menu.tsx",
   "radix-ui/popover": "fihub/radix/popover.tsx",
   "radix-ui/slot": "fihub/radix/slot.tsx",
+  "radix-ui/switch": "fihub/radix/switch.tsx",
+  "radix-ui/tabs": "fihub/radix/tabs.tsx",
+  "radix-ui/toolbar": "fihub/radix/toolbar.tsx",
   "radix-ui/visually-hidden": "fihub/radix/visually-hidden.tsx",
 };
 
