@@ -1,5 +1,6 @@
 import * as Phosphor from "@phosphor-icons/react";
-import { glyph, variant } from "./glyph";
+import * as React from "react";
+import { glyph, variant, type IconProps } from "./glyph";
 
 // Replaces the outline-icons package for the client build, see
 // fihub/vite/overrides.ts. Each export keeps the outline-icons name and props
@@ -64,7 +65,16 @@ export const FeedbackIcon = glyph(Phosphor.ChatTeardropTextIcon);
 export const FlameIcon = glyph(Phosphor.FlameIcon);
 export const FolderIcon = glyph(Phosphor.FolderIcon);
 export const GlobeIcon = glyph(Phosphor.GlobeIcon);
-export const GoToIcon = glyph(Phosphor.ArrowSquareOutIcon);
+const Separator = glyph(Phosphor.CaretRightIcon);
+
+/** Inline, so that it beats the faint fill that upstream gives separators. */
+const separatorStyle = { fill: "var(--ui-muted-foreground)", opacity: 1 };
+
+// Upstream draws GoToIcon only as the breadcrumb separator, in the divider
+// color. shadcn's separator is a muted chevron.
+export const GoToIcon = React.forwardRef<SVGSVGElement, IconProps>(
+  (props, ref) => <Separator ref={ref} {...props} style={separatorStyle} />
+);
 export const GraphIcon = glyph(Phosphor.ChartBarIcon);
 export const GroupIcon = glyph(Phosphor.UsersThreeIcon);
 export const GrowIcon = glyph(Phosphor.PlantIcon);
@@ -189,6 +199,6 @@ export const CollectionIcon = variant(({ expanded }) =>
   expanded ? [Phosphor.FolderOpenIcon] : [Phosphor.FolderSimpleIcon]
 );
 export const DocumentIcon = glyph(Phosphor.FileTextIcon);
-export const DoneIcon = variant(({ outline }) =>
-  outline ? [Phosphor.CheckCircleIcon] : [Phosphor.CheckCircleIcon, "fill"]
-);
+// A line icon in both states: upstream's filled default sits among line icons
+// in menus and filters.
+export const DoneIcon = glyph(Phosphor.CheckCircleIcon);

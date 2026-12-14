@@ -4,12 +4,16 @@
   "app/components/Button.tsx": "524aa00672eff892fe08a9e09559c50791db0b31",
   "app/components/OneTimePasswordInput.tsx": "e8436252375573ce7257ec86f927a92261e01cc4",
   "app/components/Switch.tsx": "1cd2b04c31b491d92c1f2558c83e18343fc47906",
+  "app/components/Tabs/Tab.tsx": "d9ee50fd2c12e1c02687b824a7e477466d867f5c",
   "app/components/Theme.tsx": "6fe441f4f1021a0c3d90f743f61d38bfca674b37",
   "app/components/Tooltip.tsx": "55e9cfe3c4a2987b3a8c66692848861ad608e633",
   "app/components/TooltipContext.tsx": "997ca0337c6f3e2c7182ea4071fe8731ad83a7e2",
   "app/components/primitives/InputSelect.tsx": "1242ce69d5fbfc0936e1b7d3eee5705f3d7fc747",
   "app/components/primitives/components/InputSelect.tsx": "31a698dfc344a0758436e0c8ef22a6ac2f49248a",
   "app/components/primitives/components/Menu.tsx": "179bc7d993fc477169edf7266f9c6cf359daf1ed",
+  "app/scenes/Document/components/History/HighlightChangesControl.tsx": "779647d4641005fabf1326e51df6cc3843d45f0c",
   "app/scenes/Document/components/SidebarLayout.tsx": "2a9306632a8e8722e376a0ee45b797f607bff590",
+  "app/scenes/Search/components/SearchInput.tsx": "1d64e47273f054f3eae5d53609767a7b7b02fecc",
+  "app/scenes/Settings/components/ImageInput.tsx": "f17f02f383b5f51cdd1073bc2dfcf07f93f1b89e",
   "shared/styles/theme.ts": "0005fe70a29971511ad693f29e527c35f04493c4"
 }

@@ -30,7 +30,7 @@ export function cssVariables(theme: DefaultTheme): Record<string, string> {
     "--ui-destructive": theme.danger,
     "--ui-border": theme.divider,
     "--ui-input": theme.inputBorder,
-    "--ui-ring": theme.selected,
+    "--ui-ring": theme.inputBorderFocused,
     "--ui-sidebar": theme.sidebarBackground,
     "--ui-sidebar-foreground": theme.sidebarText,
     "--ui-sidebar-primary": theme.accent,
@@ -38,7 +38,7 @@ export function cssVariables(theme: DefaultTheme): Record<string, string> {
     "--ui-sidebar-accent": theme.sidebarActiveBackground,
     "--ui-sidebar-accent-foreground": theme.text,
     "--ui-sidebar-border": theme.divider,
-    "--ui-sidebar-ring": theme.selected,
+    "--ui-sidebar-ring": theme.inputBorderFocused,
   };
 }
 

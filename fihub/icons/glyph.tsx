@@ -4,6 +4,7 @@ import * as React from "react";
 /** The props of an outline-icons component. */
 export interface IconProps {
   className?: string;
+  style?: React.CSSProperties;
   color?: string;
   size?: number;
   onClick?: (ev: React.MouseEvent<SVGElement>) => void;
