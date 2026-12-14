@@ -1,30 +1,19 @@
 import { md5 } from "@noble/hashes/legacy.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
-import {
-  darken,
-  getContrast,
-  getLuminance,
-  parseToHsl,
-  parseToRgb,
-} from "polished";
-import theme from "../styles/theme";
+import { getContrast, getLuminance, parseToHsl, parseToRgb } from "polished";
 import type { RgbaColor } from "polished/lib/types/color";
 
+// fihub: the distinct hues of fihub/theme/palette.ts, without cyan. The server
+// reads this file directly, so the values are repeated here;
+// fihub/theme/palette.test.ts keeps them in sync.
 export const palette = [
-  theme.brand.red,
-  theme.brand.blue,
-  theme.brand.purple,
-  theme.brand.pink,
-  theme.brand.dusk,
-  theme.brand.green,
-  theme.brand.yellow,
-  darken(0.2, theme.brand.red),
-  darken(0.2, theme.brand.blue),
-  darken(0.2, theme.brand.purple),
-  darken(0.2, theme.brand.pink),
-  darken(0.2, theme.brand.dusk),
-  darken(0.2, theme.brand.green),
-  darken(0.2, theme.brand.yellow),
+  "#ff9300",
+  "#b5bb00",
+  "#26a675",
+  "#6958d1",
+  "#ab4aba",
+  "#60c5ae",
+  "#e5456d",
 ];
 
 export const validateColorHex = (color: string) =>

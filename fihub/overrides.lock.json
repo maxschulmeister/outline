@@ -1,4 +1,5 @@
 {
+  "app/components/Avatar/Initials.tsx": "c5b591e781af1130a1b2e611f6072c4182ad76e7",
   "app/components/Badge.ts": "01568a0faf1fee777c2315d16245ee34db480c12",
   "app/components/Button.tsx": "524aa00672eff892fe08a9e09559c50791db0b31",
   "app/components/OneTimePasswordInput.tsx": "e8436252375573ce7257ec86f927a92261e01cc4",
