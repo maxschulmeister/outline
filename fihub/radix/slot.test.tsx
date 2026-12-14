@@ -17,6 +17,7 @@ describe("Slot", () => {
         onClick={() => calls.push("slot")}
       >
         <button
+          type="button"
           ref={childRef}
           className="child"
           style={{ margin: 1 }}

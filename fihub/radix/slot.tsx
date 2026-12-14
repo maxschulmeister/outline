@@ -51,8 +51,12 @@ export function mergeProps(slotProps: AnyProps, childProps: AnyProps) {
       };
     } else if (name === "style" && slotValue && childValue) {
       merged.style = { ...(slotValue as object), ...(childValue as object) };
-    } else if (name === "className" && slotValue && childValue) {
-      merged.className = `${String(slotValue)} ${String(childValue)}`;
+    } else if (
+      name === "className" &&
+      typeof slotValue === "string" &&
+      typeof childValue === "string"
+    ) {
+      merged.className = `${slotValue} ${childValue}`;
     }
   }
 
