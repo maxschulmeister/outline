@@ -1,6 +1,10 @@
 import childProcess from "node:child_process";
 import path from "node:path";
-import type { AgentInput, AgentResult } from "../shared/types";
+import type {
+  AgentInput,
+  AgentResult,
+  AgentStreamEvent,
+} from "../shared/types";
 import { buildLocalWorkerEnv } from "./piExtensions";
 import type {
   DocumentEditHandler,
@@ -13,7 +17,7 @@ import type {
  *
  * @param input the authorized document snapshot, conversation and model credentials.
  * @param signal cancels the worker when the request ends.
- * @param onText receives visible assistant text as it arrives.
+ * @param onEvent receives the turn's session events as they arrive.
  * @param onEdit applies document edits requested by the worker in the host process.
  * @returns the assistant message.
  * @throws if cancelled, timed out or the worker fails.
@@ -21,7 +25,7 @@ import type {
 export async function runAgent(
   input: AgentInput,
   signal: AbortSignal,
-  onText: (delta: string) => void,
+  onEvent: (event: AgentStreamEvent) => void,
   onEdit?: DocumentEditHandler
 ): Promise<AgentResult> {
   signal.throwIfAborted();
@@ -59,9 +63,9 @@ export async function runAgent(
           resolve(message.result);
           return;
         }
-        if (message.type === "delta") {
+        if (message.type === "event") {
           try {
-            onText(message.delta);
+            onEvent(message.event);
           } catch {
             fail();
           }

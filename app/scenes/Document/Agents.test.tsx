@@ -7,6 +7,11 @@ import { ThemeProvider } from "styled-components";
 import { light } from "@shared/styles/theme";
 import { createEditorState, parser, serializer } from "@shared/test/editor";
 import { AgentPanel } from "plugins/agents/client/AgentPanel";
+import {
+  AgentClientContext,
+  createAgentClient,
+  type AgentClient,
+} from "plugins/agents/client/piClient";
 import "plugins/agents/client";
 import { readSelection } from "plugins/agents/client/editorContext";
 import {
@@ -50,6 +55,7 @@ const settings = {
 };
 const chat = {
   id: "chat",
+  documentId: "doc",
   title: "Edit",
   messages: [
     { role: "user", content: "Edit", timestamp: 1 },
@@ -131,10 +137,83 @@ function composerEditor(container: HTMLElement): LexicalEditor {
   return editor as LexicalEditor;
 }
 
+/** An assistant message as the server streams and stores it. */
+function assistant(text: string) {
+  return {
+    role: "assistant" as const,
+    content: [{ type: "text" as const, text }],
+    api: "anthropic-messages",
+    provider: "anthropic",
+    model: "claude-sonnet-4-6",
+    usage: {
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 0,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    },
+    stopReason: "stop" as const,
+    timestamp: 3,
+  };
+}
+
+/** A line of the agents.send stream. */
+const line = (data: unknown) => `${JSON.stringify(data)}\n`;
+
 describe("Agents", () => {
   const doc = stores.documents.add({ id: "doc" });
   let root: Root;
   let container: HTMLDivElement;
+  let agentClient: AgentClient;
+
+  /**
+   * Answers the agents API like the server: new chats are empty, saved ones
+   * come from `chats`, and other calls return the settings.
+   */
+  const api = (
+    chats: Record<string, unknown> = {},
+    answers: Record<string, () => unknown> = {}
+  ) =>
+    vi.mocked(client.post).mockImplementation(async (path, body) => {
+      const answer = answers[path];
+      if (answer) {
+        return answer();
+      }
+      const id =
+        body &&
+        typeof body === "object" &&
+        "id" in body &&
+        typeof body.id === "string"
+          ? body.id
+          : "";
+      switch (path) {
+        case "/agents.list":
+          return {
+            data: Object.values(chats).map((saved) => {
+              assert(saved && typeof saved === "object" && "id" in saved);
+              return { id: saved.id, title: chat.title };
+            }),
+          };
+        case "/agents.create":
+          return {
+            data: { id: "new", documentId: doc.id, title: "", messages: [] },
+          };
+        case "/agents.info":
+          return {
+            data: chats[id] ?? {
+              id,
+              documentId: doc.id,
+              title: "",
+              messages: [],
+            },
+          };
+        case "/agents.delete":
+          return { success: true };
+        default:
+          return { data: settings };
+      }
+    });
 
   beforeAll(() => {
     // jsdom does not lay out text, which Lexical measures to scroll to the caret.
@@ -143,6 +222,13 @@ describe("Agents", () => {
         getBoundingClientRect: () => new DOMRect(),
         getClientRects: () => [],
       });
+    }
+  });
+
+  beforeEach(() => {
+    // jsdom does not scroll; menus scroll their highlighted item into view.
+    if (!("scrollIntoView" in Element.prototype)) {
+      Object.assign(Element.prototype, { scrollIntoView: () => {} });
     }
   });
 
@@ -167,9 +253,8 @@ describe("Agents", () => {
     );
     container = document.body.appendChild(document.createElement("div"));
     root = createRoot(container);
-    vi.mocked(client.post).mockImplementation(async (path) => ({
-      data: path === "/agents.list" ? [] : settings,
-    }));
+    agentClient = createAgentClient();
+    api();
   });
 
   afterEach(() => {
@@ -198,7 +283,9 @@ describe("Agents", () => {
                         <SettingsRoutes />
                       </Suspense>
                     ) : (
-                      <AgentPanel document={doc} />
+                      <AgentClientContext.Provider value={agentClient}>
+                        <AgentPanel document={doc} />
+                      </AgentClientContext.Provider>
                     )}
                   </Activity>
                 </DocumentContextProvider>
@@ -263,6 +350,23 @@ describe("Agents", () => {
       .getEditorState()
       .read(() => $getRoot().getTextContent());
 
+  /** Lets the runtime show streamed messages, which it batches per frame. */
+  const nextFrame = () =>
+    act(
+      () =>
+        new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+    );
+
+  /** Opens a chat from the history view. */
+  const openChat = async (title: string) => {
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>("button[aria-pressed]")
+        ?.click();
+    });
+    await click(title);
+  };
+
   const badges = () =>
     [...container.querySelectorAll(".selection-badge")].map(
       (badge) => badge.textContent
@@ -286,6 +390,9 @@ describe("Agents", () => {
     await render();
     expect(draft()).toBe("Edit");
     await click("Send");
+    expect(client.post).toHaveBeenCalledWith("/agents.create", {
+      documentId: doc.id,
+    });
     expect(fetch).toHaveBeenCalledWith(
       "/api/agents.send",
       expect.objectContaining({
@@ -299,24 +406,30 @@ describe("Agents", () => {
     expect(new Headers(request.headers).get("x-csrf-token")).toBe("token");
     expect(JSON.parse(request.body)).toEqual({
       documentId: doc.id,
+      id: "new",
       prompt: "Edit",
       provider: settings.provider,
       model: settings.model,
       messageCount: 0,
     });
-    const bytes = new TextEncoder().encode('{"delta":"Café"}\n');
+    expect(container.textContent).toContain("Edit");
+    const bytes = new TextEncoder().encode(
+      line({ event: { type: "message_update", message: assistant("Café") } })
+    );
     await act(async () => {
       await writer.write(bytes.slice(0, -4));
       await writer.write(bytes.slice(-4));
     });
+    await nextFrame();
     expect(container.textContent).toContain("Café");
     type("Next question");
     await render("hidden");
     expect(request.signal.aborted).toBe(false);
+    // The server saves the chat before it sends it.
+    const saved = { ...chat, id: "new" };
+    api({ new: saved });
     await act(async () => {
-      await writer.write(
-        new TextEncoder().encode(`${JSON.stringify({ chat })}\n`)
-      );
+      await writer.write(new TextEncoder().encode(line({ chat: saved })));
       await writer.close();
     });
     await render();
@@ -331,15 +444,89 @@ describe("Agents", () => {
       "/agents.apply",
       expect.anything()
     );
-    vi.mocked(client.post).mockResolvedValueOnce({
-      data: { ...chat, patch: undefined },
-    });
+    api(
+      { new: saved },
+      { "/agents.apply": () => ({ data: { ...saved, patch: undefined } }) }
+    );
     await click("Apply edit");
     expect(client.post).toHaveBeenCalledWith("/agents.apply", {
-      id: chat.id,
+      id: "new",
       messageCount: 2,
     });
     expect(container.textContent).not.toContain(chat.patch.findText);
+  });
+
+  it("shows the agent's reasoning and tool calls as they stream and once saved", async () => {
+    const stream = new TransformStream();
+    const writer = stream.writable.getWriter();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(new Response(stream.readable))
+    );
+    await render();
+    type("Add a summary");
+    await click("Send");
+    const working = {
+      ...assistant(""),
+      content: [
+        { type: "thinking" as const, thinking: "Reading the intro" },
+        {
+          type: "toolCall" as const,
+          id: "call",
+          name: "edit_document",
+          arguments: { mode: "append", text: "Summary." },
+        },
+      ],
+      stopReason: "toolUse" as const,
+    };
+    const send = (data: unknown) =>
+      act(async () => {
+        await writer.write(new TextEncoder().encode(line(data)));
+      });
+    await send({ event: { type: "message_update", message: working } });
+    await send({
+      event: {
+        type: "tool_execution_start",
+        toolCallId: "call",
+        toolName: "edit_document",
+        args: working.content[1].arguments,
+      },
+    });
+    await nextFrame();
+    expect(container.textContent).toContain("Reasoning");
+    expect(container.textContent).toContain("1 tool call");
+
+    const result = {
+      role: "toolResult" as const,
+      toolCallId: "call",
+      toolName: "edit_document",
+      content: [
+        { type: "text" as const, text: "Applied edit to the document." },
+      ],
+      isError: false,
+      timestamp: 3,
+    };
+    const saved = {
+      ...chat,
+      id: "new",
+      patch: undefined,
+      canUndo: true,
+      messages: [
+        { role: "user", content: "Add a summary", timestamp: 1 },
+        working,
+        result,
+        assistant("Added a summary."),
+      ],
+    };
+    api({ new: saved });
+    await send({ chat: saved });
+    await writer.close();
+    await nextFrame();
+    expect(container.textContent).toContain("Added a summary.");
+    await click("1 tool call");
+    expect(container.textContent).toContain("edit_document");
+    expect(container.textContent).toContain("Used tool");
+    expect(getButton("Undo").disabled).toBe(false);
   });
 
   it("restores the prompt on cancellation and reports stream errors without saving a partial reply", async () => {
@@ -359,7 +546,11 @@ describe("Agents", () => {
           );
         }
         return Promise.resolve(
-          new Response('{"delta":"Partial"}\n{"error":"Provider failed"}\n')
+          new Response(
+            line({
+              event: { type: "message_update", message: assistant("Partial") },
+            }) + line({ error: "Provider failed" })
+          )
         );
       });
     vi.stubGlobal("fetch", fetch);
@@ -377,38 +568,21 @@ describe("Agents", () => {
       "Provider failed"
     );
     expect(container.textContent).not.toContain("Partial");
+    expect(draft()).toBe("Question");
   });
 
-  it("resumes a saved chat, sends its version, and confirms deletion before starting fresh", async () => {
+  it("resumes a saved chat from the history, sends its version, and deletes it", async () => {
     const fetch = vi
       .fn<typeof window.fetch>()
       .mockResolvedValue(
         Response.json({ message: "Start a new chat." }, { status: 400 })
       );
     vi.stubGlobal("fetch", fetch);
-    vi.mocked(client.post).mockImplementation(async (path) => {
-      switch (path) {
-        case "/agents.list":
-          return { data: [{ id: chat.id, title: chat.title }] };
-        case "/agents.info":
-          return { data: chat };
-        case "/agents.delete":
-          return { success: true };
-        default:
-          return { data: settings };
-      }
-    });
+    api({ [chat.id]: chat });
     await render();
+    await openChat(chat.title);
     expect(client.post).toHaveBeenCalledWith("/agents.list", {
       documentId: doc.id,
-    });
-    await act(async () => {
-      const select = container.querySelector("select");
-      if (!select) {
-        throw new Error("Missing chat list");
-      }
-      select.value = chat.id;
-      select.dispatchEvent(new Event("change", { bubbles: true }));
     });
     expect(client.post).toHaveBeenCalledWith("/agents.info", { id: chat.id });
     expect(container.textContent).toContain(chat.patch.findText);
@@ -425,16 +599,19 @@ describe("Agents", () => {
       model: settings.model,
     });
     expect(container.textContent).toContain("Start a new chat.");
-    await click("Delete chat");
-    expect(client.post).not.toHaveBeenCalledWith(
-      "/agents.delete",
-      expect.anything()
-    );
-    expect(getButton("Send").disabled).toBe(true);
-    await click("Delete");
+
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>("button[aria-pressed]")
+        ?.click();
+    });
+    await click("More options");
+    const remove = [
+      ...document.querySelectorAll<HTMLElement>("[role=menuitem]"),
+    ].find((item) => item.textContent === "Delete");
+    assert(remove);
+    await act(async () => remove.click());
     expect(client.post).toHaveBeenCalledWith("/agents.delete", { id: chat.id });
-    expect(container.textContent).not.toContain(chat.patch.findText);
-    expect(draft()).toBe("");
   });
 
   const sendBodies = () => {
@@ -539,25 +716,12 @@ describe("Agents", () => {
         chat.messages[1],
       ],
     };
-    vi.mocked(client.post).mockImplementation(async (path) => {
-      switch (path) {
-        case "/agents.list":
-          return { data: [{ id: chat.id, title: chat.title }] };
-        case "/agents.info":
-          return { data: quotedChat };
-        case "/agents.undo":
-          return { data: { ...quotedChat, canUndo: false } };
-        default:
-          return { data: settings };
-      }
-    });
+    api(
+      { [chat.id]: quotedChat },
+      { "/agents.undo": () => ({ data: { ...quotedChat, canUndo: false } }) }
+    );
     await render();
-    await act(async () => {
-      const select = container.querySelector("select");
-      assert(select);
-      select.value = chat.id;
-      select.dispatchEvent(new Event("change", { bubbles: true }));
-    });
+    await openChat(chat.title);
     expect(
       container.querySelector('[title="Quoted passage."]')?.textContent
     ).toBe("Quoted passage.");
@@ -954,15 +1118,13 @@ describe("Agents", () => {
       },
     };
     const nonReasoning = { ...initial, model: "gpt-4o" };
-    vi.mocked(client.post).mockImplementation(async (path) => {
-      if (path === "/agents.list") {
-        return { data: [] };
+    api(
+      {},
+      {
+        "/agents.settings": () => ({ data: initial }),
+        "/agents.configure": () => ({ data: nonReasoning }),
       }
-      if (path === "/agents.configure") {
-        return { data: nonReasoning };
-      }
-      return { data: initial };
-    });
+    );
 
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(`${JSON.stringify({ chat })}\n`, {
@@ -988,6 +1150,7 @@ describe("Agents", () => {
 
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
       documentId: doc.id,
+      id: "new",
       prompt: "Analyze this",
       provider: "chatgpt",
       model: "gpt-6.1-sol",

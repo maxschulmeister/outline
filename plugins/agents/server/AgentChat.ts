@@ -99,6 +99,12 @@ export class AgentChat extends IdModel<
    */
   public present(): Chat {
     const { undo, ...content } = this.content;
-    return { id: this.id, title: this.title, ...content, canUndo: !!undo };
+    return {
+      id: this.id,
+      documentId: this.documentId,
+      title: this.title,
+      ...content,
+      canUndo: !!undo,
+    };
   }
 }

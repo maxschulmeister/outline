@@ -111,32 +111,11 @@ describe("Private document chats", () => {
       await server.post("/api/agents.configure", user, { body: credentials });
       const runAgent = vi
         .spyOn(runner, "runAgent")
-        .mockImplementationOnce(async (input, _signal, onText) => {
-          onText("Done");
+        .mockImplementationOnce(async (input, _signal, onEvent) => {
+          const message = assistantMessage(input, "Done");
+          onEvent({ type: "message_end", message });
           return {
-            message: {
-              role: "assistant",
-              timestamp: Date.now(),
-              content: [{ type: "text", text: "Done" }],
-              api: "openai-responses",
-              model: input.model,
-              provider: input.provider,
-              stopReason: "stop",
-              usage: {
-                input: 1,
-                output: 1,
-                cacheRead: 0,
-                cacheWrite: 0,
-                totalTokens: 2,
-                cost: {
-                  input: 0,
-                  output: 0,
-                  cacheRead: 0,
-                  cacheWrite: 0,
-                  total: 0,
-                },
-              },
-            },
+            messages: [message],
             patch: { findText: "draft", text: "proposal" },
           };
         });
@@ -156,7 +135,12 @@ describe("Private document chats", () => {
         editable: true,
       });
       const lines = (await response.text()).trim().split("\n");
-      expect(JSON.parse(lines[0])).toEqual({ delta: "Done" });
+      expect(JSON.parse(lines[0])).toMatchObject({
+        event: {
+          type: "message_end",
+          message: { content: [{ text: "Done" }] },
+        },
+      });
       const { chat }: { chat: Chat } = JSON.parse(lines[1]);
       expect(chat.messages).toHaveLength(2);
       expect(chat.patch?.text).toBe("proposal");
@@ -213,39 +197,19 @@ describe("Private document chats", () => {
     await server.post("/api/agents.configure", user, { body: credentials });
 
     vi.spyOn(runner, "runAgent").mockImplementationOnce(
-      async (input, _signal, onText, onEdit) => {
+      async (input, _signal, onEvent, onEdit) => {
         expect(onEdit).toBeTypeOf("function");
         const updated = await onEdit?.({
           editMode: "replace",
           text: "Roses are red,\nViolets are blue.",
         });
         expect(updated).toContain("Roses are red,");
-        onText("Added a poem to the document.");
-        return {
-          message: {
-            role: "assistant",
-            timestamp: Date.now(),
-            content: [{ type: "text", text: "Added a poem to the document." }],
-            api: "openai-responses",
-            model: input.model,
-            provider: input.provider,
-            stopReason: "stop",
-            usage: {
-              input: 1,
-              output: 1,
-              cacheRead: 0,
-              cacheWrite: 0,
-              totalTokens: 2,
-              cost: {
-                input: 0,
-                output: 0,
-                cacheRead: 0,
-                cacheWrite: 0,
-                total: 0,
-              },
-            },
-          },
-        };
+        const message = assistantMessage(
+          input,
+          "Added a poem to the document."
+        );
+        onEvent({ type: "message_end", message });
+        return { messages: [message] };
       }
     );
 
@@ -260,8 +224,11 @@ describe("Private document chats", () => {
     });
     expect(response.status).toBe(200);
     const lines = (await response.text()).trim().split("\n");
-    expect(JSON.parse(lines[0])).toEqual({
-      delta: "Added a poem to the document.",
+    expect(JSON.parse(lines[0])).toMatchObject({
+      event: {
+        type: "message_end",
+        message: { content: [{ text: "Added a poem to the document." }] },
+      },
     });
     const { chat }: { chat: Chat } = JSON.parse(lines[1]);
     expect(chat.patch).toBeUndefined();
@@ -281,10 +248,9 @@ describe("Private document chats", () => {
     await server.post("/api/agents.configure", user, { body: credentials });
     const run = vi
       .spyOn(runner, "runAgent")
-      .mockImplementationOnce(async (input, _signal, onText) => {
-        onText("Ok");
-        return { message: assistantMessage(input, "Ok") };
-      });
+      .mockImplementationOnce(async (input) => ({
+        messages: [assistantMessage(input, "Ok")],
+      }));
     const prompt = `${badge("First paragraph.")} Shorten this`;
     const response = await server.post("/api/agents.send", user, {
       body: {
@@ -313,11 +279,10 @@ describe("Private document chats", () => {
     const editTurn = () =>
       vi
         .spyOn(runner, "runAgent")
-        .mockImplementationOnce(async (input, _signal, onText, onEdit) => {
+        .mockImplementationOnce(async (input, _signal, _onEvent, onEdit) => {
           await onEdit?.({ editMode: "append", text: "\n\nAgent line." });
           await onEdit?.({ editMode: "append", text: "\n\nSecond line." });
-          onText("Edited");
-          return { message: assistantMessage(input, "Edited") };
+          return { messages: [assistantMessage(input, "Edited")] };
         });
     const send = async (messageCount: number, id?: string) => {
       const response = await server.post("/api/agents.send", user, {
@@ -363,6 +328,126 @@ describe("Private document chats", () => {
     expect(blocked.status).toBe(409);
     await document.reload();
     expect(document.text).toContain("Second line.");
+  });
+});
+
+describe("Agent threads", () => {
+  it("creates empty chats, lists them newest first and titles them on the first prompt", async () => {
+    const user = await buildUser();
+    const peer = await buildUser({ teamId: user.teamId });
+    const document = await buildDocument({
+      userId: user.id,
+      teamId: user.teamId,
+    });
+    const documentId = document.id;
+    await server.post("/api/agents.configure", user, { body: credentials });
+
+    const denied = await server.post("/api/agents.create", user, {
+      body: { documentId: (await buildDocument()).id },
+    });
+    expect(denied.status).toBe(403);
+    const created = await server.post("/api/agents.create", user, {
+      body: { documentId },
+    });
+    expect(created.status).toBe(200);
+    const chat: Chat = (await created.json()).data;
+    expect(chat).toMatchObject({ title: "", messages: [] });
+
+    vi.spyOn(runner, "runAgent").mockImplementationOnce(async (input) => ({
+      messages: [assistantMessage(input, "Hi")],
+    }));
+    const response = await server.post("/api/agents.send", user, {
+      body: {
+        documentId,
+        id: chat.id,
+        provider: credentials.provider,
+        model: credentials.model,
+        prompt: "Say hello",
+        messageCount: 0,
+      },
+    });
+    await response.text();
+    const list = await server.post("/api/agents.list", user, {
+      body: { documentId },
+    });
+    expect((await list.json()).data).toEqual([
+      { id: chat.id, title: "Say hello", updatedAt: expect.any(String) },
+    ]);
+    const other = await server.post("/api/agents.list", peer, {
+      body: { documentId },
+    });
+    expect((await other.json()).data).toEqual([]);
+
+    const renamed = await server.post("/api/agents.rename", user, {
+      body: { id: chat.id, title: "  Greeting  " },
+    });
+    expect((await renamed.json()).data.title).toBe("Greeting");
+    const foreign = await server.post("/api/agents.rename", peer, {
+      body: { id: chat.id, title: "Mine" },
+    });
+    expect(foreign.status).toBe(404);
+  });
+
+  it("stores the whole turn and replays only its text to the model", async () => {
+    const user = await buildUser();
+    const document = await buildDocument({
+      userId: user.id,
+      teamId: user.teamId,
+    });
+    await server.post("/api/agents.configure", user, { body: credentials });
+    const tool = (input: { model: string; provider: string }) => [
+      {
+        ...assistantMessage(input, ""),
+        content: [
+          { type: "thinking" as const, thinking: "Looking" },
+          {
+            type: "toolCall" as const,
+            id: "call",
+            name: "edit_document",
+            arguments: { mode: "append", text: "x" },
+          },
+        ],
+        stopReason: "toolUse" as const,
+      },
+      {
+        role: "toolResult" as const,
+        toolCallId: "call",
+        toolName: "edit_document",
+        content: [{ type: "text" as const, text: "Applied" }],
+        isError: false,
+        timestamp: Date.now(),
+      },
+      assistantMessage(input, "Added"),
+    ];
+    const run = vi
+      .spyOn(runner, "runAgent")
+      .mockImplementation(async (input) => ({ messages: tool(input) }));
+    const send = async (messageCount: number, id?: string) => {
+      const response = await server.post("/api/agents.send", user, {
+        body: {
+          documentId: document.id,
+          id,
+          provider: credentials.provider,
+          model: credentials.model,
+          prompt: "Add x",
+          messageCount,
+        },
+      });
+      const lines = (await response.text()).trim().split("\n");
+      return (JSON.parse(lines[lines.length - 1]) as { chat: Chat }).chat;
+    };
+    const chat = await send(0);
+    expect(chat.messages.map((message) => message.role)).toEqual([
+      "user",
+      "assistant",
+      "toolResult",
+      "assistant",
+    ]);
+    await send(4, chat.id);
+    expect(run.mock.calls[1][0].history.map((m) => m.role)).toEqual([
+      "user",
+      "assistant",
+    ]);
   });
 });
 

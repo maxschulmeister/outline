@@ -1,4 +1,8 @@
-import { contentText, InMemoryCredentialStore } from "@earendil-works/pi-ai";
+import type { PiAssistantContent, PiStopReason } from "@assistant-ui/react-pi";
+import {
+  InMemoryCredentialStore,
+  type StopReason,
+} from "@earendil-works/pi-ai";
 import {
   createAgentSession,
   createAgentSessionFromServices,
@@ -12,10 +16,17 @@ import {
   SessionManager,
   SettingsManager,
   type AgentSession,
+  type AgentSessionEvent,
 } from "@earendil-works/pi-coding-agent";
 import { obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import { selectionsForModel } from "../shared/selectionBadges";
-import type { AgentInput, AgentResult, DocumentEdit } from "../shared/types";
+import type {
+  AgentInput,
+  AgentMessage,
+  AgentResult,
+  AgentStreamEvent,
+  DocumentEdit,
+} from "../shared/types";
 
 export type DocumentEditHandler = (
   edit: DocumentEdit
@@ -27,7 +38,7 @@ export type WorkerInputMessage =
   | { type: "edit_result"; callId: string; ok: false; error: string };
 
 export type WorkerOutputMessage =
-  | { type: "delta"; delta: string }
+  | { type: "event"; event: AgentStreamEvent }
   | { type: "edit"; callId: string; edit: DocumentEdit }
   | { type: "result"; result: AgentResult };
 
@@ -35,14 +46,14 @@ export type WorkerOutputMessage =
  * Prompts an in-memory Pi session with optional embedded Pi extensions.
  *
  * @param input the selected model, credentials and document context.
- * @param onText receives visible assistant text only.
+ * @param onEvent receives the turn's Pi session events, without signatures, response IDs or provider errors.
  * @param onEdit applies a validated document edit and optionally returns updated Markdown.
- * @returns a text-only assistant message.
+ * @returns the turn's messages: the prompt, the agent's messages and tool results.
  * @throws if the model is unavailable, the turn fails or exceeds its limits.
  */
 export async function runSession(
   input: AgentInput,
-  onText: (delta: string) => void,
+  onEvent: (event: AgentStreamEvent) => void,
   onEdit?: DocumentEditHandler
 ): Promise<AgentResult> {
   const credentials = new InMemoryCredentialStore();
@@ -59,25 +70,27 @@ export async function runSession(
   const hasExtensions = Boolean(input.extensions?.length && input.agentDir);
   const sessionCwd = hasExtensions && input.agentDir ? input.agentDir : "/";
   const sessionManager = SessionManager.inMemory(sessionCwd);
+  // Earlier turns reach the model as text: prompts and answers, without
+  // reasoning, tool calls or tool results.
   for (const message of input.history) {
-    sessionManager.appendMessage(
-      message.role === "user"
-        ? {
-            ...message,
-            content:
-              typeof message.content === "string"
-                ? selectionsForModel(message.content)
-                : message.content.map((part) =>
-                    part.type === "text"
-                      ? { ...part, text: selectionsForModel(part.text) }
-                      : part
-                  ),
-          }
-        : {
-            ...message,
-            content: message.content.filter((c) => c.type === "text"),
-          }
-    );
+    if (message.role === "user") {
+      sessionManager.appendMessage({
+        ...message,
+        content:
+          typeof message.content === "string"
+            ? selectionsForModel(message.content)
+            : message.content.map((part) =>
+                part.type === "text"
+                  ? { ...part, text: selectionsForModel(part.text) }
+                  : part
+              ),
+      });
+    } else if (message.role === "assistant") {
+      const content = message.content.filter((c) => c.type === "text");
+      if (content.length) {
+        sessionManager.appendMessage({ ...message, content });
+      }
+    }
   }
 
   let currentDocument = input.document;
@@ -232,6 +245,8 @@ export async function runSession(
     let textSize = 0;
     let reasoningSize = 0;
     let turns = 0;
+    let exceeded = false;
+    const forward = throttledUpdates(onEvent);
     session.subscribe((event) => {
       if (
         event.type === "message_start" &&
@@ -239,64 +254,59 @@ export async function runSession(
       ) {
         turns++;
         if (turns > turnLimit) {
+          exceeded = true;
           void session.abort();
         }
       }
-      if (event.type !== "message_update") {
-        return;
-      }
-      const update = event.assistantMessageEvent;
-      if ("delta" in update && turns <= turnLimit) {
-        const bytes = Buffer.byteLength(update.delta);
-        if (update.type === "text_delta") {
-          textSize += bytes;
-          if (textSize > maxOutput) {
-            void session.abort();
+      if (event.type === "message_update") {
+        const update = event.assistantMessageEvent;
+        if ("delta" in update) {
+          const bytes = Buffer.byteLength(update.delta);
+          if (update.type === "text_delta") {
+            textSize += bytes;
           } else {
-            onText(update.delta);
+            reasoningSize += bytes;
           }
-        } else {
-          reasoningSize += bytes;
-          if (reasoningSize > maxReasoningOutput) {
+          if (textSize > maxOutput || reasoningSize > maxReasoningOutput) {
+            exceeded = true;
             void session.abort();
           }
         }
       }
+
+      // Nothing past a limit reaches the client.
+      if (!exceeded) {
+        forward(toStreamEvent(event, input.prompt));
+      }
     });
+    const start = session.messages.length;
     await session.prompt(selectionsForModel(input.prompt), {
       expandPromptTemplates: false,
     });
+    forward(undefined);
     const last = session.messages.at(-1);
-    if (
-      last?.role !== "assistant" ||
-      last.stopReason !== "stop" ||
-      textSize > maxOutput ||
-      reasoningSize > maxReasoningOutput ||
-      turns > turnLimit
-    ) {
+    if (last?.role !== "assistant" || last.stopReason !== "stop" || exceeded) {
       throw new Error("Agent failed");
     }
-    let text = contentText(last.content);
+    const messages = session.messages
+      .slice(start)
+      .map((message) => toAgentMessage(message, input.prompt))
+      .filter((message) => message !== undefined);
+    const answer = messages.at(-1);
+    if (answer?.role !== "assistant") {
+      throw new Error("Agent failed");
+    }
+    let text = answer.content
+      .map((part) => (part.type === "text" ? part.text : ""))
+      .join("");
     if (!text.trim() && editCount > 0) {
       text = "Updated the document.";
-      onText(text);
+      answer.content = [{ type: "text", text }];
     }
     if (!text || Buffer.byteLength(text) > maxOutput) {
       throw new Error("Agent failed");
     }
-    const { api, provider, model, usage, stopReason, timestamp } = last;
-    return {
-      message: {
-        role: "assistant",
-        content: [{ type: "text", text }],
-        api,
-        provider,
-        model,
-        usage,
-        stopReason,
-        timestamp,
-      },
-    };
+    return { messages };
   } finally {
     if (hasExtensions) {
       await session.extensionRunner
@@ -307,6 +317,207 @@ export async function runSession(
   }
 }
 
+/**
+ * Converts a Pi session event to the event the host forwards, or undefined for
+ * events the client does not use.
+ *
+ * @param event the Pi session event.
+ * @param prompt the prompt as the user wrote it, before selections became quotes.
+ * @returns the forwarded event.
+ */
+function toStreamEvent(
+  event: AgentSessionEvent,
+  prompt: string
+): AgentStreamEvent | undefined {
+  switch (event.type) {
+    case "agent_start":
+      return { type: "agent_start" };
+    case "agent_end":
+      return { type: "agent_end" };
+    case "message_start":
+    case "message_end": {
+      const message = toAgentMessage(event.message, prompt);
+      return message && { type: event.type, message };
+    }
+    case "message_update": {
+      const message = toAgentMessage(event.message, prompt);
+      return message?.role === "assistant"
+        ? { type: "message_update", message }
+        : undefined;
+    }
+    case "tool_execution_start":
+      return {
+        type: "tool_execution_start",
+        toolCallId: event.toolCallId,
+        toolName: event.toolName,
+        args: event.args,
+      };
+    case "tool_execution_update":
+      return {
+        type: "tool_execution_update",
+        toolCallId: event.toolCallId,
+        partialResult: toolOutput(event.partialResult),
+      };
+    case "tool_execution_end":
+      return {
+        type: "tool_execution_end",
+        toolCallId: event.toolCallId,
+        result: toolOutput(event.result),
+        isError: event.isError,
+      };
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * Copies a session message for the client and storage: the prompt as the user
+ * wrote it, reasoning and tool calls without provider signatures, answers
+ * without response IDs or provider errors, and bounded tool results.
+ *
+ * @param message the Pi message.
+ * @param prompt the prompt as the user wrote it.
+ * @returns the message, or undefined for messages the chat does not keep.
+ */
+function toAgentMessage(
+  message: AgentSession["messages"][number],
+  prompt: string
+): AgentMessage | undefined {
+  switch (message.role) {
+    case "user":
+      return { role: "user", content: prompt, timestamp: message.timestamp };
+    case "assistant":
+      return {
+        role: "assistant",
+        content: message.content.flatMap((part): PiAssistantContent[] => {
+          switch (part.type) {
+            case "text":
+              return [{ type: "text", text: part.text }];
+            case "thinking":
+              return part.redacted
+                ? []
+                : [
+                    {
+                      type: "thinking",
+                      thinking: truncate(part.thinking, maxStoredText),
+                    },
+                  ];
+            case "toolCall":
+              return [
+                {
+                  type: "toolCall",
+                  id: part.id,
+                  name: part.name,
+                  arguments: part.arguments,
+                },
+              ];
+          }
+        }),
+        api: message.api,
+        provider: message.provider,
+        model: message.model,
+        usage: message.usage,
+        stopReason: stopReason(message.stopReason),
+        timestamp: message.timestamp,
+      };
+    case "toolResult":
+      return {
+        role: "toolResult",
+        toolCallId: message.toolCallId,
+        toolName: message.toolName,
+        content: toolOutput(message).content,
+        isError: message.isError,
+        timestamp: message.timestamp,
+      };
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * Keeps the bounded text of a tool result, without images or details.
+ *
+ * @param result the tool's result.
+ * @returns the text content of the result.
+ */
+function toolOutput(result: unknown): {
+  content: { type: "text"; text: string }[];
+} {
+  const content =
+    result && typeof result === "object" && "content" in result
+      ? result.content
+      : undefined;
+  const text = Array.isArray(content)
+    ? content
+        .map((part) =>
+          part && typeof part === "object" && "text" in part
+            ? String(part.text)
+            : ""
+        )
+        .join("")
+    : "";
+  return { content: [{ type: "text", text: truncate(text, maxStoredText) }] };
+}
+
+/**
+ * Maps Pi's in-progress stop reasons, which a finished message never has, to
+ * the reasons the client knows.
+ *
+ * @param reason the Pi stop reason.
+ * @returns the client's stop reason.
+ */
+function stopReason(reason: StopReason): PiStopReason {
+  return reason === "pending" || reason === "deferred" ? "stop" : reason;
+}
+
+function truncate(text: string, max: number) {
+  return text.length > max ? `${text.slice(0, max)}…` : text;
+}
+
+/**
+ * Forwards events, sending the streaming message at most every 50 ms. Pass
+ * undefined to send a held update.
+ *
+ * @param onEvent receives the events.
+ * @returns the forwarder.
+ */
+function throttledUpdates(onEvent: (event: AgentStreamEvent) => void) {
+  let held: AgentStreamEvent | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let sentAt = 0;
+  const flush = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    if (held) {
+      onEvent(held);
+      held = undefined;
+      sentAt = Date.now();
+    }
+  };
+  return (event: AgentStreamEvent | undefined) => {
+    if (event?.type === "message_update") {
+      held = event;
+      if (Date.now() - sentAt >= updateIntervalMs) {
+        flush();
+      } else {
+        timer ??= setTimeout(flush, updateIntervalMs);
+      }
+      return;
+    }
+
+    // An end replaces any held update.
+    if (event?.type === "message_end") {
+      held = undefined;
+    }
+    flush();
+    if (event) {
+      onEvent(event);
+    }
+  };
+}
+
+const updateIntervalMs = 50;
+const maxStoredText = 16 * 1024;
 const maxOutput = 64 * 1024;
 const maxReasoningOutput = 256 * 1024;
 const maxEdits = 5;
@@ -511,8 +722,8 @@ if (require.main === module) {
     if (message.type === "start") {
       void runSession(
         message.input,
-        (delta) => {
-          const output: WorkerOutputMessage = { type: "delta", delta };
+        (event) => {
+          const output: WorkerOutputMessage = { type: "event", event };
           process.send?.(output);
         },
         message.input.editable ? sendEdit : undefined

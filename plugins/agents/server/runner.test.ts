@@ -28,8 +28,8 @@ function stubWorker() {
 it("runs a cancellable, time-limited worker without inheriting secrets or Node flags", async () => {
   const { child, send, fork } = stubWorker();
   const controller = new AbortController();
-  const onText = vi.fn();
-  const pending = runAgent(input, controller.signal, onText);
+  const onEvent = vi.fn();
+  const pending = runAgent(input, controller.signal, onEvent);
   const [, , options] = fork.mock.calls[0];
   expect(options).toMatchObject({
     signal: controller.signal,
@@ -43,13 +43,13 @@ it("runs a cancellable, time-limited worker without inheriting secrets or Node f
     "PI_CODING_AGENT_DIR",
   ]);
   expect(send).toHaveBeenCalledWith({ type: "start", input });
-  child.emit("message", { type: "delta", delta: "Hello" });
-  expect(onText).toHaveBeenCalledWith("Hello");
+  child.emit("message", { type: "event", event: { type: "agent_start" } });
+  expect(onEvent).toHaveBeenCalledWith({ type: "agent_start" });
   controller.abort();
   child.emit("error", new Error("secret"));
   await expect(pending).rejects.toThrow("Agent failed");
-  child.emit("message", { type: "delta", delta: "Late chunk" });
-  expect(onText).toHaveBeenCalledOnce();
+  child.emit("message", { type: "event", event: { type: "agent_end" } });
+  expect(onEvent).toHaveBeenCalledOnce();
 });
 
 it("terminates the worker if the stream consumer fails", async () => {
@@ -57,7 +57,7 @@ it("terminates the worker if the stream consumer fails", async () => {
   const pending = runAgent(input, new AbortController().signal, () => {
     throw new Error("Stream closed");
   });
-  child.emit("message", { type: "delta", delta: "Hello" });
+  child.emit("message", { type: "event", event: { type: "agent_start" } });
   await expect(pending).rejects.toThrow("Agent failed");
   expect(kill).toHaveBeenCalledWith("SIGKILL");
 });

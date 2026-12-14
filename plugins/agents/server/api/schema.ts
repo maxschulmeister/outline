@@ -6,11 +6,21 @@ export const list = BaseSchema.extend({
   body: z.object({ documentId: z.uuid() }),
 });
 
+export const create = list;
+
+export const rename = BaseSchema.extend({
+  body: z.strictObject({
+    id: z.uuid(),
+    title: z.string().trim().min(1).max(80),
+  }),
+});
+
 export const chat = BaseSchema.extend({
   body: z.object({ id: z.uuid() }),
 });
 
-const messageCount = z.int().min(0).max(100);
+// The version of a chat the client acts on: its message count, including tool results.
+const messageCount = z.int().min(0).max(10_000);
 
 export const apply = BaseSchema.extend({
   body: z.strictObject({ id: z.uuid(), messageCount }),

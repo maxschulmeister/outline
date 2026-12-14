@@ -71,6 +71,8 @@ import { getPiCatalog } from "../piCatalog";
 import { runAgent } from "../runner";
 import {
   isOAuthProvider,
+  maxChatTurns,
+  type AgentMessage,
   type AgentSettings,
   type DocumentEdit,
   type ModelOption,
@@ -511,11 +513,35 @@ router.post(
     const document = await readDocument(user, ctx.input.body.documentId);
     const chats = await AgentChat.findAll({
       where: { userId: user.id, documentId: document.id },
-      attributes: ["id", "title"],
+      attributes: ["id", "title", "updatedAt"],
       order: [["updatedAt", "DESC"]],
       limit: 50,
     });
-    ctx.body = { data: chats.map(({ id, title }) => ({ id, title })) };
+    ctx.body = {
+      data: chats.map(({ id, title, updatedAt }) => ({
+        id,
+        title,
+        updatedAt: updatedAt.toISOString(),
+      })),
+    };
+  }
+);
+
+router.post(
+  "agents.create",
+  session,
+  limit,
+  validate(schema.create),
+  async (ctx: Context<z.infer<typeof schema.create>>) => {
+    const { user } = ctx.auth;
+    const document = await readDocument(user, ctx.input.body.documentId);
+    const chat = await AgentChat.create({
+      userId: user.id,
+      documentId: document.id,
+      title: "",
+      content: { messages: [] },
+    });
+    ctx.body = { data: chat.present() };
   }
 );
 
@@ -527,6 +553,19 @@ router.post(
     const { user } = ctx.auth;
     const chat = await AgentChat.ownedBy(user, ctx.input.body.id);
     await readDocument(user, chat.documentId);
+    ctx.body = { data: chat.present() };
+  }
+);
+
+router.post(
+  "agents.rename",
+  session,
+  validate(schema.rename),
+  async (ctx: Context<z.infer<typeof schema.rename>>) => {
+    const { user } = ctx.auth;
+    const chat = await AgentChat.ownedBy(user, ctx.input.body.id);
+    await readDocument(user, chat.documentId);
+    await chat.update({ title: ctx.input.body.title });
     ctx.body = { data: chat.present() };
   }
 );
@@ -626,7 +665,10 @@ router.post(
     if (existing && existing.documentId !== document.id) {
       throw NotFoundError();
     }
-    if (messageCount >= 100 || (!existing && messageCount)) {
+    if (
+      (existing && turnCount(existing.content.messages) >= maxChatTurns) ||
+      (!existing && messageCount)
+    ) {
       throw ValidationError("Start a new chat.");
     }
     const editable = !!can(user, "update", document);
@@ -707,12 +749,12 @@ router.post(
             }
           }
         : undefined;
-      const { message, patch } = await runAgent(
+      const turn = await runAgent(
         {
           ...(await active.resolve(user.teamId)),
           model: active.model,
           document: markdown,
-          history: messages.slice(-12),
+          history: modelHistory(messages),
           prompt,
           editable,
           ...(thinkingLevel ? { thinkingLevel } : {}),
@@ -721,27 +763,32 @@ router.post(
             : {}),
         },
         abort,
-        (delta) => {
-          stream.write(JSON.stringify({ delta }) + "\n");
+        (event) => {
+          stream.write(JSON.stringify({ event }) + "\n");
         },
         handleEdit
       );
 
       abort.throwIfAborted();
+
+      // The prompt is the one the user sent; the worker adds the agent's side.
       const content: ChatContent = {
         messages: [
           ...messages,
           { role: "user", timestamp, content: prompt },
-          message,
+          ...turn.messages.filter((message) => message.role !== "user"),
         ],
         patch:
-          editable && patch
-            ? { ...patch, lastRevision: document.revisionCount }
+          editable && turn.patch
+            ? { ...turn.patch, lastRevision: document.revisionCount }
             : undefined,
         undo,
       };
       const chat = existing
-        ? await existing.update({ content })
+        ? await existing.update({
+            content,
+            ...(existing.title ? {} : { title: chatTitle(prompt) }),
+          })
         : await AgentChat.create({
             userId: user.id,
             documentId: document.id,
@@ -780,6 +827,34 @@ class ModelChangedError extends Error {
     super("Your model has changed. Reopen the panel before sending.");
     this.name = "ModelChangedError";
   }
+}
+
+/**
+ * Counts the prompts of a chat.
+ *
+ * @param messages the chat's messages.
+ * @returns the number of user messages.
+ */
+function turnCount(messages: AgentMessage[]) {
+  return messages.filter((message) => message.role === "user").length;
+}
+
+/**
+ * Selects the earlier messages the model sees: the newest prompts and answers
+ * with text, without reasoning-only steps or tool results.
+ *
+ * @param messages the chat's messages.
+ * @returns up to 12 messages.
+ */
+function modelHistory(messages: AgentMessage[]) {
+  return messages
+    .filter(
+      (message) =>
+        message.role === "user" ||
+        (message.role === "assistant" &&
+          message.content.some((part) => part.type === "text" && part.text))
+    )
+    .slice(-12);
 }
 
 /**

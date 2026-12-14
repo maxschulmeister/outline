@@ -9,7 +9,8 @@ import {
   normalizeContext,
 } from "@earendil-works/pi-ai";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import type { AgentInput } from "../shared/types";
+import type { PiAssistantMessage } from "@assistant-ui/react-pi";
+import type { AgentInput, AgentStreamEvent } from "../shared/types";
 import { runSession } from "./worker";
 
 const input: AgentInput = {
@@ -34,13 +35,36 @@ function stubProvider() {
 
 afterEach(() => vi.restoreAllMocks());
 
-it("exposes edit_document and applies validated edits directly via onEdit", async () => {
+function assistant(
+  content: PiAssistantMessage["content"],
+  stopReason: PiAssistantMessage["stopReason"] = "stop"
+): PiAssistantMessage {
+  return {
+    role: "assistant",
+    content,
+    api: "openai-responses",
+    provider: "openai",
+    model: "gpt-5.4-mini",
+    usage: {
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 0,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    },
+    stopReason,
+    timestamp: 2,
+  };
+}
+
+it("exposes edit_document, applies validated edits via onEdit and streams the turn", async () => {
   const { faux, stream } = stubProvider();
   const edits: unknown[] = [];
   faux.setResponses([
     fauxAssistantMessage(
       [
-        fauxThinking("private reasoning"),
+        { ...fauxThinking("visible reasoning"), thinkingSignature: "private" },
         fauxText("Updating. "),
         fauxToolCall("edit_document", {
           mode: "patch",
@@ -74,10 +98,10 @@ it("exposes edit_document and applies validated edits directly via onEdit", asyn
       { responseId: "private id", timestamp: 42 }
     ),
   ]);
-  const deltas: string[] = [];
+  const events: AgentStreamEvent[] = [];
   const result = await runSession(
     input,
-    (delta) => deltas.push(delta),
+    (event) => events.push(event),
     async (edit) => {
       edits.push(edit);
     }
@@ -98,20 +122,104 @@ it("exposes edit_document and applies validated edits directly via onEdit", asyn
   expect((await runtime.getAuth(input.provider))?.auth.apiKey).toBe(
     input.apiKey
   );
-  expect(deltas.join("")).toBe("Updating. Updated the document.");
   expect(edits).toEqual([
     { editMode: "patch", findText: "old ", text: "" },
     { editMode: "append", text: "\n\nFinal line." },
   ]);
   expect(result.patch).toBeUndefined();
-  expect(result.message).toMatchObject({
+
+  // The turn: the prompt as the user wrote it, reasoning, tool calls with
+  // their results, and the answer.
+  expect(result.messages.map((message) => message.role)).toEqual([
+    "user",
+    "assistant",
+    "toolResult",
+    "toolResult",
+    "toolResult",
+    "toolResult",
+    "assistant",
+  ]);
+  expect(result.messages[0]).toMatchObject({ content: input.prompt });
+  expect(result.messages[1]).toMatchObject({
+    content: [
+      { type: "thinking", thinking: "visible reasoning" },
+      fauxText("Updating. "),
+      { type: "toolCall", name: "edit_document" },
+      { type: "toolCall", name: "edit_document" },
+      { type: "toolCall", name: "edit_document" },
+      { type: "toolCall", name: "edit_document" },
+    ],
+  });
+  expect(
+    result.messages
+      .filter((message) => message.role === "toolResult")
+      .map((message) => message.isError)
+  ).toEqual([true, true, false, false]);
+  expect(result.messages.at(-1)).toMatchObject({
     role: "assistant",
     content: [fauxText("Updated the document.")],
     timestamp: 42,
     stopReason: "stop",
   });
+
+  // The same turn as Pi session events.
+  const types = events.map((event) => event.type);
+  expect(types[0]).toBe("agent_start");
+  expect(types.at(-1)).toBe("agent_end");
+  expect(types.filter((type) => type === "tool_execution_end")).toHaveLength(4);
+  expect(
+    events.find(
+      (event) => event.type === "message_start" && event.message.role === "user"
+    )
+  ).toMatchObject({ message: { content: input.prompt } });
+  expect(
+    events.filter((event) => event.type === "message_end").at(-1)
+  ).toMatchObject({ message: result.messages.at(-1) });
+
+  // Signatures and provider IDs stay in the worker.
   expect(JSON.stringify(result)).not.toContain("private");
-  expect(JSON.stringify(result)).not.toContain(input.apiKey);
+  expect(JSON.stringify(events)).not.toContain("private");
+  expect(JSON.stringify(events)).not.toContain(input.apiKey);
+});
+
+it("replays only the text of earlier turns to the model", async () => {
+  const { faux, stream } = stubProvider();
+  faux.setResponses([fauxAssistantMessage("Ok")]);
+  await runSession(
+    {
+      ...input,
+      history: [
+        { role: "user", content: "Earlier message", timestamp: 1 },
+        assistant(
+          [
+            { type: "thinking", thinking: "old reasoning" },
+            {
+              type: "toolCall",
+              id: "call",
+              name: "edit_document",
+              arguments: { mode: "append", text: "x" },
+            },
+          ],
+          "toolUse"
+        ),
+        {
+          role: "toolResult",
+          toolCallId: "call",
+          toolName: "edit_document",
+          content: [fauxText("old result")],
+          isError: false,
+          timestamp: 2,
+        },
+        assistant([{ type: "text", text: "Earlier answer" }]),
+      ],
+    },
+    vi.fn()
+  );
+  const text = JSON.stringify(stream.mock.calls[0][1].messages);
+  expect(text).toContain("Earlier message");
+  expect(text).toContain("Earlier answer");
+  expect(text).not.toContain("old reasoning");
+  expect(text).not.toContain("old result");
 });
 
 it("gives the model selection badges as quotes", async () => {
@@ -158,10 +266,9 @@ it("writes directly into an empty document and upgrades append to replace", asyn
     ),
     fauxAssistantMessage(""),
   ]);
-  const deltas: string[] = [];
   const result = await runSession(
     { ...input, document: "", prompt: "Write a poem" },
-    (delta) => deltas.push(delta),
+    vi.fn(),
     async (edit) => {
       edits.push(edit);
       return edit.text;
@@ -172,8 +279,9 @@ it("writes directly into an empty document and upgrades append to replace", asyn
   expect(edits).toEqual([
     { editMode: "replace", text: "Roses are red,\nViolets are blue." },
   ]);
-  expect(deltas.join("")).toBe("Updated the document.");
-  expect(result.message.content).toEqual([fauxText("Updated the document.")]);
+  expect(result.messages.at(-1)?.content).toEqual([
+    fauxText("Updated the document."),
+  ]);
 });
 
 it("treats bang input literally and denies tool calls on read-only documents", async () => {
@@ -238,9 +346,11 @@ it("does not return provider failures or their credentials", async () => {
       errorMessage: input.apiKey,
     }),
   ]);
-  const onText = vi.fn();
-  await expect(runSession(input, onText)).rejects.toThrow("Agent failed");
-  expect(onText).not.toHaveBeenCalled();
+  const events: AgentStreamEvent[] = [];
+  await expect(
+    runSession(input, (event) => events.push(event))
+  ).rejects.toThrow("Agent failed");
+  expect(JSON.stringify(events)).not.toContain(input.apiKey);
 });
 
 it("bounds streamed and returned output", async () => {
@@ -248,11 +358,16 @@ it("bounds streamed and returned output", async () => {
   faux.setResponses([fauxAssistantMessage("a".repeat(65537))]);
   let length = 0;
   await expect(
-    runSession(input, (delta) => {
-      length += delta.length;
+    runSession(input, (event) => {
+      if (
+        (event.type === "message_update" || event.type === "message_end") &&
+        event.message.role === "assistant"
+      ) {
+        length = Math.max(length, JSON.stringify(event.message).length);
+      }
     })
   ).rejects.toThrow();
-  expect(length).toBeLessThanOrEqual(65536);
+  expect(length).toBeLessThanOrEqual(65536 + 1024);
 });
 
 it("embeds configured Pi extensions while keeping default filesystem tools disabled", async () => {
@@ -272,7 +387,9 @@ it("embeds configured Pi extensions while keeping default filesystem tools disab
   expect(toolNames).toContain("codemode");
   expect(toolNames).not.toContain("read");
   expect(toolNames).not.toContain("bash");
-  expect(result.message.content).toEqual([fauxText("Ready with extensions.")]);
+  expect(result.messages.at(-1)?.content).toEqual([
+    fauxText("Ready with extensions."),
+  ]);
 });
 
 it("falls back to the OpenAI Responses adapter for newer ChatGPT model slugs", async () => {
@@ -312,7 +429,9 @@ it("runs sessions for any Pi API-key provider such as Google", async () => {
   expect((await runtime.getAuth("google"))?.auth.apiKey).toBe(
     "AIzaSyExampleKeyForGoogleGemini12345"
   );
-  expect(result.message.content).toEqual([fauxText("Gemini response.")]);
+  expect(result.messages.at(-1)?.content).toEqual([
+    fauxText("Gemini response."),
+  ]);
 });
 
 it("passes the requested thinkingLevel through to Pi", async () => {
@@ -323,5 +442,7 @@ it("passes the requested thinkingLevel through to Pi", async () => {
     vi.fn()
   );
   expect(stream.mock.calls[0][2]).toMatchObject({ reasoning: "xhigh" });
-  expect(result.message.content).toEqual([fauxText("Reasoned answer.")]);
+  expect(result.messages.at(-1)?.content).toEqual([
+    fauxText("Reasoned answer."),
+  ]);
 });

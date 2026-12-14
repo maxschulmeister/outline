@@ -1,4 +1,8 @@
-import type { PiAssistantMessage, PiUserMessage } from "@assistant-ui/react-pi";
+import type {
+  PiAssistantMessage,
+  PiToolResultMessage,
+  PiUserMessage,
+} from "@assistant-ui/react-pi";
 
 export const models = {
   anthropic: [
@@ -85,12 +89,46 @@ export interface AntigravityLoginState {
   error?: string;
 }
 
+/** A message of a stored turn: the prompt, the agent's answers and tool results. */
+export type AgentMessage =
+  | PiUserMessage
+  | PiAssistantMessage
+  | PiToolResultMessage;
+
+/**
+ * The Pi session events of a turn as the worker forwards them, with provider
+ * signatures, response IDs and error messages removed. The client turns them
+ * into assistant-ui react-pi events.
+ */
+export type AgentStreamEvent =
+  | { type: "agent_start" }
+  | { type: "agent_end" }
+  | { type: "message_start" | "message_end"; message: AgentMessage }
+  | { type: "message_update"; message: PiAssistantMessage }
+  | {
+      type: "tool_execution_start";
+      toolCallId: string;
+      toolName: string;
+      args: unknown;
+    }
+  | {
+      type: "tool_execution_update";
+      toolCallId: string;
+      partialResult: unknown;
+    }
+  | {
+      type: "tool_execution_end";
+      toolCallId: string;
+      result: unknown;
+      isError: boolean;
+    };
+
 export interface AgentInput {
   provider: PiProvider;
   model: string;
   apiKey: string;
   document: string;
-  history: (PiUserMessage | PiAssistantMessage)[];
+  history: AgentMessage[];
   prompt: string;
   editable: boolean;
   thinkingLevel?: ThinkingLevel;
@@ -110,7 +148,8 @@ export type DocumentEdit =
     };
 
 export interface AgentResult {
-  message: PiAssistantMessage;
+  /** The turn: the prompt, the agent's messages and tool results. */
+  messages: AgentMessage[];
   patch?: { findText: string; text: string };
 }
 
@@ -144,10 +183,15 @@ export interface AgentSettings {
 export interface ChatSummary {
   id: string;
   title: string;
+  updatedAt?: string;
 }
 
+/** The number of prompts after which a chat is full. */
+export const maxChatTurns = 50;
+
 export interface Chat extends ChatSummary {
-  messages: AgentInput["history"];
+  documentId: string;
+  messages: AgentMessage[];
   patch?: NonNullable<AgentResult["patch"]> & { lastRevision: number };
   /** Whether the edits made in the last turn can be undone. */
   canUndo?: boolean;

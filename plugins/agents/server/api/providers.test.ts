@@ -10,7 +10,7 @@ import env from "@server/env";
 import { buildAdmin, buildDocument, buildUser } from "@server/test/factories";
 import { getTestServer } from "@server/test/support";
 import * as http from "@server/utils/fetch";
-import type { AgentResult } from "../../shared/types";
+import type { PiAssistantMessage } from "@assistant-ui/react-pi";
 import { AgentCredential } from "../AgentCredential";
 import { closeCallbackRedirector } from "../claude";
 import { getLocalAgentDir, getWorkspaceExtensionsDir } from "../piExtensions";
@@ -20,8 +20,8 @@ const server = getTestServer();
 
 function mockAssistantMessage(
   text: string,
-  meta: Pick<AgentResult["message"], "api" | "provider" | "model">
-): AgentResult["message"] {
+  meta: Pick<PiAssistantMessage, "api" | "provider" | "model">
+): PiAssistantMessage {
   return {
     role: "assistant",
     content: [{ type: "text", text }],
@@ -431,11 +431,13 @@ describe("Self-hosted VPS Pi extensions and provider logins", () => {
     expect((await completeRes.json()).data.connected).toEqual(["claude"]);
 
     const runAgent = vi.spyOn(runner, "runAgent").mockResolvedValue({
-      message: mockAssistantMessage("VPS summary", {
-        api: "anthropic-messages",
-        provider: "anthropic",
-        model: "claude-sonnet-4-6",
-      }),
+      messages: [
+        mockAssistantMessage("VPS summary", {
+          api: "anthropic-messages",
+          provider: "anthropic",
+          model: "claude-sonnet-4-6",
+        }),
+      ],
     });
 
     const workspaceCustomExt = path.join(
@@ -604,11 +606,13 @@ describe("Self-hosted VPS Pi extensions and provider logins", () => {
 
     // Token expired immediately (60s < 5m skew), so sending refreshes it first.
     const runAgent = vi.spyOn(runner, "runAgent").mockResolvedValue({
-      message: mockAssistantMessage("Summary", {
-        api: "anthropic-messages",
-        provider: "anthropic",
-        model: "claude-sonnet-4-6",
-      }),
+      messages: [
+        mockAssistantMessage("Summary", {
+          api: "anthropic-messages",
+          provider: "anthropic",
+          model: "claude-sonnet-4-6",
+        }),
+      ],
     });
     const send = await server.post("/api/agents.send", user, {
       body: {
@@ -751,11 +755,13 @@ describe("Self-hosted VPS Pi extensions and provider logins", () => {
     expect(completeData.model).toBe("gemini-3.8-flash");
 
     const runAgent = vi.spyOn(runner, "runAgent").mockResolvedValue({
-      message: mockAssistantMessage("Done", {
-        api: "antigravity-acp",
-        provider: "antigravity-acp",
-        model: "gemini-3.8-flash",
-      }),
+      messages: [
+        mockAssistantMessage("Done", {
+          api: "antigravity-acp",
+          provider: "antigravity-acp",
+          model: "gemini-3.8-flash",
+        }),
+      ],
     });
 
     const send = await server.post("/api/agents.send", user, {
