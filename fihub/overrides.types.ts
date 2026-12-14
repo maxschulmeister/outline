@@ -6,38 +6,40 @@ import type * as Override1 from "./overrides/app/components/Badge";
 import type * as Upstream1 from "@upstream/app/components/Badge";
 import type * as Override2 from "./overrides/app/components/Button";
 import type * as Upstream2 from "@upstream/app/components/Button";
-import type * as Override3 from "./overrides/app/components/OneTimePasswordInput";
-import type * as Upstream3 from "@upstream/app/components/OneTimePasswordInput";
-import type * as Override4 from "./overrides/app/components/Switch";
-import type * as Upstream4 from "@upstream/app/components/Switch";
-import type * as Override5 from "./overrides/app/components/Tabs/Tab";
-import type * as Upstream5 from "@upstream/app/components/Tabs/Tab";
-import type * as Override6 from "./overrides/app/components/Theme";
-import type * as Upstream6 from "@upstream/app/components/Theme";
-import type * as Override7 from "./overrides/app/components/Tooltip";
-import type * as Upstream7 from "@upstream/app/components/Tooltip";
-import type * as Override8 from "./overrides/app/components/TooltipContext";
-import type * as Upstream8 from "@upstream/app/components/TooltipContext";
-import type * as Override9 from "./overrides/app/components/primitives/InputSelect";
-import type * as Upstream9 from "@upstream/app/components/primitives/InputSelect";
-import type * as Override10 from "./overrides/app/components/primitives/components/InputSelect";
-import type * as Upstream10 from "@upstream/app/components/primitives/components/InputSelect";
-import type * as Override11 from "./overrides/app/components/primitives/components/Menu";
-import type * as Upstream11 from "@upstream/app/components/primitives/components/Menu";
-import type * as Override12 from "./overrides/app/scenes/Document/components/History/HighlightChangesControl";
-import type * as Upstream12 from "@upstream/app/scenes/Document/components/History/HighlightChangesControl";
-import type * as Override13 from "./overrides/app/scenes/Document/components/SidebarLayout";
-import type * as Upstream13 from "@upstream/app/scenes/Document/components/SidebarLayout";
-import type * as Override14 from "./overrides/app/scenes/Search/components/SearchInput";
-import type * as Upstream14 from "@upstream/app/scenes/Search/components/SearchInput";
-import type * as Override15 from "./overrides/app/scenes/Settings/components/ImageInput";
-import type * as Upstream15 from "@upstream/app/scenes/Settings/components/ImageInput";
-import type * as Override16 from "./overrides/app/scenes/Settings/components/SettingsSection";
-import type * as Upstream16 from "@upstream/app/scenes/Settings/components/SettingsSection";
-import type * as Override17 from "./overrides/shared/components/EmojiIcon";
-import type * as Upstream17 from "@upstream/shared/components/EmojiIcon";
-import type * as Override18 from "./overrides/shared/styles/theme";
-import type * as Upstream18 from "@upstream/shared/styles/theme";
+import type * as Override3 from "./overrides/app/components/Collaborators";
+import type * as Upstream3 from "@upstream/app/components/Collaborators";
+import type * as Override4 from "./overrides/app/components/OneTimePasswordInput";
+import type * as Upstream4 from "@upstream/app/components/OneTimePasswordInput";
+import type * as Override5 from "./overrides/app/components/Switch";
+import type * as Upstream5 from "@upstream/app/components/Switch";
+import type * as Override6 from "./overrides/app/components/Tabs/Tab";
+import type * as Upstream6 from "@upstream/app/components/Tabs/Tab";
+import type * as Override7 from "./overrides/app/components/Theme";
+import type * as Upstream7 from "@upstream/app/components/Theme";
+import type * as Override8 from "./overrides/app/components/Tooltip";
+import type * as Upstream8 from "@upstream/app/components/Tooltip";
+import type * as Override9 from "./overrides/app/components/TooltipContext";
+import type * as Upstream9 from "@upstream/app/components/TooltipContext";
+import type * as Override10 from "./overrides/app/components/primitives/InputSelect";
+import type * as Upstream10 from "@upstream/app/components/primitives/InputSelect";
+import type * as Override11 from "./overrides/app/components/primitives/components/InputSelect";
+import type * as Upstream11 from "@upstream/app/components/primitives/components/InputSelect";
+import type * as Override12 from "./overrides/app/components/primitives/components/Menu";
+import type * as Upstream12 from "@upstream/app/components/primitives/components/Menu";
+import type * as Override13 from "./overrides/app/scenes/Document/components/History/HighlightChangesControl";
+import type * as Upstream13 from "@upstream/app/scenes/Document/components/History/HighlightChangesControl";
+import type * as Override14 from "./overrides/app/scenes/Document/components/SidebarLayout";
+import type * as Upstream14 from "@upstream/app/scenes/Document/components/SidebarLayout";
+import type * as Override15 from "./overrides/app/scenes/Search/components/SearchInput";
+import type * as Upstream15 from "@upstream/app/scenes/Search/components/SearchInput";
+import type * as Override16 from "./overrides/app/scenes/Settings/components/ImageInput";
+import type * as Upstream16 from "@upstream/app/scenes/Settings/components/ImageInput";
+import type * as Override17 from "./overrides/app/scenes/Settings/components/SettingsSection";
+import type * as Upstream17 from "@upstream/app/scenes/Settings/components/SettingsSection";
+import type * as Override18 from "./overrides/shared/components/EmojiIcon";
+import type * as Upstream18 from "@upstream/shared/components/EmojiIcon";
+import type * as Override19 from "./overrides/shared/styles/theme";
+import type * as Upstream19 from "@upstream/shared/styles/theme";
 
 export type Matches<Override extends Upstream, Upstream> = [Override, Upstream];
 
@@ -61,4 +63,5 @@ export type OverrideChecks = [
   Matches<typeof Override16, typeof Upstream16>,
   Matches<typeof Override17, typeof Upstream17>,
   Matches<typeof Override18, typeof Upstream18>,
+  Matches<typeof Override19, typeof Upstream19>,
 ];
