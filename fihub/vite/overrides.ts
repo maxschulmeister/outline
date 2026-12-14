@@ -1,0 +1,62 @@
+import fs from "node:fs";
+import path from "node:path";
+import type { Plugin } from "vite";
+
+/** Import prefix that resolves to the upstream module, skipping overrides. */
+export const UPSTREAM_PREFIX = "@upstream/";
+
+export interface OverridesOptions {
+  /** The project root that upstream paths are relative to. */
+  root: string;
+  /** The directory that mirrors the project root with replacement files. */
+  dir: string;
+}
+
+/**
+ * Vite plugin that replaces a project file with the file at the same relative
+ * path in the overrides directory, so the fork can change upstream modules
+ * without editing them. An override reaches the module it replaces through
+ * `@upstream/<path>`. Overrides apply to the client build only; the server
+ * keeps running upstream code.
+ *
+ * @param options the project root and the overrides directory.
+ * @returns the Vite plugin.
+ */
+export function overrides(options: OverridesOptions): Plugin {
+  // Vite resolves modules to real paths, so compare against real paths too.
+  const root = fs.realpathSync(options.root);
+  const dir = path.join(root, path.relative(options.root, options.dir));
+
+  return {
+    name: "fihub-overrides",
+    enforce: "pre",
+    async resolveId(source, importer, options) {
+      const resolveOptions = { ...options, skipSelf: true };
+
+      if (source.startsWith(UPSTREAM_PREFIX)) {
+        return this.resolve(
+          path.join(root, source.slice(UPSTREAM_PREFIX.length)),
+          importer,
+          resolveOptions
+        );
+      }
+
+      const resolved = await this.resolve(source, importer, resolveOptions);
+      if (!resolved || resolved.external) {
+        return resolved;
+      }
+
+      const [file, query] = resolved.id.split("?");
+      const relative = path.relative(root, file);
+      if (relative.startsWith("..") || path.isAbsolute(relative)) {
+        return resolved;
+      }
+
+      const override = path.join(dir, relative);
+      if (!fs.existsSync(override)) {
+        return resolved;
+      }
+      return query ? `${override}?${query}` : override;
+    },
+  };
+}

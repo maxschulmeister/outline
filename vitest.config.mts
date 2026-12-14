@@ -3,6 +3,7 @@ import path from "node:path";
 import { globSync } from "glob";
 import swc from "unplugin-swc";
 import { configDefaults, defineConfig } from "vitest/config";
+import { overrides } from "./fihub/vite/overrides";
 
 // SSL_CERT_FILE is OpenSSL's CA bundle variable and may be present in the
 // host environment running the tests; clear it so it is not resolved into
@@ -107,6 +108,13 @@ export default defineConfig({
       },
       {
         ...sharedConfig,
+        plugins: [
+          overrides({
+            root: import.meta.dirname,
+            dir: path.resolve(import.meta.dirname, "./fihub/overrides"),
+          }),
+          ...sharedConfig.plugins,
+        ],
         test: {
           name: "app",
           globals: true,
@@ -139,6 +147,15 @@ export default defineConfig({
           },
           include: ["shared/**/*.test.{ts,tsx}"],
           setupFiles: ["./__mocks__/window.js", "./shared/test/setupJsdom.ts"],
+        },
+      },
+      {
+        ...sharedConfig,
+        test: {
+          name: "fihub",
+          globals: true,
+          environment: "node",
+          include: ["fihub/**/*.test.ts"],
         },
       },
     ],

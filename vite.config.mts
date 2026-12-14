@@ -7,6 +7,7 @@ import webpackStats from "rollup-plugin-webpack-stats";
 import type { ConfigEnv, ServerOptions } from "vite";
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
+import { overrides } from "./fihub/vite/overrides";
 
 export default ({ mode }: ConfigEnv) => {
   const env = loadEnvironment();
@@ -61,6 +62,10 @@ export default ({ mode }: ConfigEnv) => {
           : { strict: true },
     },
     plugins: [
+      overrides({
+        root: import.meta.dirname,
+        dir: path.resolve(import.meta.dirname, "./fihub/overrides"),
+      }),
       react(),
       // https://vite-pwa-org.netlify.app/
       VitePWA({
