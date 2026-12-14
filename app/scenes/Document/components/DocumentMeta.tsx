@@ -25,8 +25,6 @@ import useCurrentTeam from "~/hooks/useCurrentTeam";
 import { useLocationSidebarContext } from "~/hooks/useLocationSidebarContext";
 import usePolicy from "~/hooks/usePolicy";
 import useStores from "~/hooks/useStores";
-import type { RightSidebarPanel } from "~/stores/UiStore";
-import { Hook, PluginManager } from "~/utils/PluginManager";
 import { documentPath } from "~/utils/routeHelpers";
 import { DocumentComments, DocumentHistory } from "../hooks/useDocumentSidebar";
 
@@ -55,8 +53,7 @@ function TitleDocumentMeta({ to, document, revision, rtl, ...rest }: Props) {
 
   const commentsCount = comments.unresolvedCommentsInDocumentCount(document.id);
   const commentingEnabled = team.commentingEnabled;
-  const panel = ui.getRightSidebar(pane);
-  const commentsOpen = panel === "comments";
+  const commentsOpen = ui.getRightSidebar(pane) === "comments";
 
   const {
     ref: commentsRef,
@@ -111,26 +108,6 @@ function TitleDocumentMeta({ to, document, revision, rtl, ...rest }: Props) {
               : t("Comment")}
           </MetaButton>
         </>
-      )}
-      {PluginManager.getHooks(Hook.DocumentSidebar).map(
-        ({ id, name, value: { icon: Icon } }) => {
-          const pluginPanel: RightSidebarPanel = `plugin:${id}`;
-          const isOpen = panel === pluginPanel;
-          return (
-            <Fragment key={id}>
-              <Separator />
-              <MetaButton
-                onClick={() =>
-                  ui.setRightSidebar(isOpen ? null : pluginPanel, pane)
-                }
-                aria-expanded={isOpen}
-              >
-                <Icon size={18} aria-hidden />
-                {name}
-              </MetaButton>
-            </Fragment>
-          );
-        }
       )}
       {can.listViews && !(document as Document).isDraft ? (
         totalViewers ? (

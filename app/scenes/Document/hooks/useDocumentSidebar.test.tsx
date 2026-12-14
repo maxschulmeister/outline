@@ -8,10 +8,12 @@ import {
   useRightSidebarContent,
 } from "~/components/RightSidebarContext";
 import { SplitViewContext } from "~/components/SplitView/context";
+import { ActionContextProvider } from "~/hooks/useActionContext";
 import type Document from "~/models/Document";
 import stores from "~/stores";
 import { Hook, PluginManager } from "~/utils/PluginManager";
 import DocumentMeta from "../components/DocumentMeta";
+import { DocumentSidebarActions } from "../components/DocumentSidebarActions";
 import useDocumentSidebar from "./useDocumentSidebar";
 
 vi.mock("~/actions/definitions/documents", () => ({
@@ -40,6 +42,7 @@ const Scene = observer(function Scene({ doc }: { doc: Document }) {
   return (
     <>
       <DocumentMeta document={doc} />
+      <DocumentSidebarActions isCompact={false} />
       {useRightSidebarContent()}
     </>
   );
@@ -93,14 +96,24 @@ describe("document sidebar plugins", () => {
             <SplitViewContext.Provider
               value={{ pane: "secondary", isSplitView: true, isFocused: true }}
             >
-              <RightSidebarProvider>
-                <Scene doc={doc} />
-              </RightSidebarProvider>
+              <ActionContextProvider>
+                <RightSidebarProvider>
+                  <Scene doc={doc} />
+                </RightSidebarProvider>
+              </ActionContextProvider>
             </SplitViewContext.Provider>
           </Router>
         </Provider>
       );
     });
+
+  it("shows the plugin button in the header and not in the document meta", async () => {
+    await render(first);
+    const buttons = [...container.querySelectorAll("button")].filter(
+      (button) => button.textContent === "Notes"
+    );
+    expect(buttons).toHaveLength(1);
+  });
 
   it("switches panels in the current pane and keeps state only for the same document", async () => {
     ui.setRightSidebar("history", "primary");

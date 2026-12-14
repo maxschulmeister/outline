@@ -40,6 +40,7 @@ import { documentEditPath } from "~/utils/routeHelpers";
 import { ChangesNavigation } from "./ChangesNavigation";
 import ObservingBanner from "./ObservingBanner";
 import { SearchHighlightChip } from "./SearchHighlightChip";
+import { DocumentSidebarActions } from "./DocumentSidebarActions";
 import ShareButton from "./ShareButton";
 
 type Props = {
@@ -214,6 +215,7 @@ function DocumentHeader({
               />
             </Action>
           )}
+          <DocumentSidebarActions isCompact={isCompact || isMobile} />
           {!isEditing && !isRevision && can.update && (
             <Action>
               <ShareButton document={document} />
