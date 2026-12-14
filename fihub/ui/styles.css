@@ -55,3 +55,25 @@
 :root {
   --ui-radius: 0.625rem;
 }
+
+/* UI SDK popups render in the top layer as [popover] elements, which browsers
+   give a border, padding and colors. Reset those so upstream popup styles
+   apply as they did with Radix. */
+:where([popover]) {
+  border: 0;
+  padding: 0;
+  color: inherit;
+  background-color: transparent;
+}
+
+/* Upstream menus are scrollables with height: 100%, which Radix sized with a
+   wrapper. In the top layer that is the viewport, so size them by content. */
+[data-radix-menu-content][popover] {
+  height: auto;
+}
+
+/* UI SDK focuses menu content as it opens. Upstream menus show focus on the
+   highlighted item, not on the menu. */
+[data-radix-menu-content]:focus-visible {
+  outline: none;
+}
