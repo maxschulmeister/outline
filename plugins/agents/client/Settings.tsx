@@ -1,3 +1,5 @@
+import { ArrowsClockwiseIcon } from "@phosphor-icons/react";
+import { glyph } from "@fihub/icons/glyph";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
@@ -9,6 +11,7 @@ import Flex from "~/components/Flex";
 import Input from "~/components/Input";
 import { InputSelect, type Option } from "~/components/InputSelect";
 import Text from "~/components/Text";
+import Tooltip from "~/components/Tooltip";
 import useQuery from "~/hooks/useQuery";
 import SettingRow from "~/scenes/Settings/components/SettingRow";
 import { SettingsSection } from "~/scenes/Settings/components/SettingsSection";
@@ -422,14 +425,16 @@ export function Settings() {
                   }
                 >
                   {settings.chatgpt ? (
-                    <Flex gap={8} align="center" wrap>
-                      <Button
-                        neutral
-                        disabled={saving}
-                        onClick={() => void handleRefreshChatGPTModels()}
-                      >
-                        {t("Refresh models")}
-                      </Button>
+                    <Flex gap={8} align="center">
+                      <Tooltip content={t("Refresh models")}>
+                        <Button
+                          neutral
+                          icon={<RefreshIcon />}
+                          aria-label={t("Refresh models")}
+                          disabled={saving}
+                          onClick={() => void handleRefreshChatGPTModels()}
+                        />
+                      </Tooltip>
                       <Button
                         neutral
                         disabled={saving}
@@ -916,10 +921,14 @@ function ExtensionsSection({
   );
 }
 
+/** Sized like the outline-icons that buttons expect. */
+const RefreshIcon = glyph(ArrowsClockwiseIcon);
+
 const FullWidthForm = styled.form`
   width: 100%;
 `;
 
 const InputField = styled(Input)`
   flex: 1;
+  min-width: 0;
 `;
