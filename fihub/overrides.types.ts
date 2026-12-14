@@ -38,8 +38,10 @@ import type * as Override17 from "./overrides/app/scenes/Settings/components/Set
 import type * as Upstream17 from "@upstream/app/scenes/Settings/components/SettingsSection";
 import type * as Override18 from "./overrides/shared/components/EmojiIcon";
 import type * as Upstream18 from "@upstream/shared/components/EmojiIcon";
-import type * as Override19 from "./overrides/shared/styles/theme";
-import type * as Upstream19 from "@upstream/shared/styles/theme";
+import type * as Override19 from "./overrides/shared/components/Squircle";
+import type * as Upstream19 from "@upstream/shared/components/Squircle";
+import type * as Override20 from "./overrides/shared/styles/theme";
+import type * as Upstream20 from "@upstream/shared/styles/theme";
 
 export type Matches<Override extends Upstream, Upstream> = [Override, Upstream];
 
@@ -64,4 +66,5 @@ export type OverrideChecks = [
   Matches<typeof Override17, typeof Upstream17>,
   Matches<typeof Override18, typeof Upstream18>,
   Matches<typeof Override19, typeof Upstream19>,
+  Matches<typeof Override20, typeof Upstream20>,
 ];

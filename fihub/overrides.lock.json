@@ -18,5 +18,6 @@
   "app/scenes/Settings/components/ImageInput.tsx": "f17f02f383b5f51cdd1073bc2dfcf07f93f1b89e",
   "app/scenes/Settings/components/SettingsSection.tsx": "2d64987476ba4da13976737d3e1f557d78593a3a",
   "shared/components/EmojiIcon.tsx": "88233d61d77c2a2e77158075a15fa7ad0447214f",
+  "shared/components/Squircle.tsx": "39db025f692f2eb669db962f6d5cc11f7e2a44f3",
   "shared/styles/theme.ts": "0005fe70a29971511ad693f29e527c35f04493c4"
 }
