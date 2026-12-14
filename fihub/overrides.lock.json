@@ -1,8 +1,12 @@
 {
+  "app/components/Badge.ts": "01568a0faf1fee777c2315d16245ee34db480c12",
+  "app/components/Button.tsx": "524aa00672eff892fe08a9e09559c50791db0b31",
   "app/components/OneTimePasswordInput.tsx": "e8436252375573ce7257ec86f927a92261e01cc4",
+  "app/components/Switch.tsx": "1cd2b04c31b491d92c1f2558c83e18343fc47906",
   "app/components/Theme.tsx": "6fe441f4f1021a0c3d90f743f61d38bfca674b37",
   "app/components/Tooltip.tsx": "55e9cfe3c4a2987b3a8c66692848861ad608e633",
   "app/components/TooltipContext.tsx": "997ca0337c6f3e2c7182ea4071fe8731ad83a7e2",
   "app/components/primitives/InputSelect.tsx": "1242ce69d5fbfc0936e1b7d3eee5705f3d7fc747",
+  "app/components/primitives/components/Menu.tsx": "179bc7d993fc477169edf7266f9c6cf359daf1ed",
   "shared/styles/theme.ts": "0005fe70a29971511ad693f29e527c35f04493c4"
 }
