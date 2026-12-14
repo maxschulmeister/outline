@@ -1,0 +1,34 @@
+/* Look adjustments for upstream components, matched by stable attributes
+   rather than generated class names. Loaded by the Theme override after
+   styles.css. Repeated selectors raise specificity above the styled-components
+   rules they replace, which load later. */
+
+/* Highlight menu items with a subtle fill, as the shadcn preset does, instead
+   of the solid accent. */
+[data-radix-menu-content]
+  [role^="menuitem"]:is(
+    [data-highlighted],
+    [data-state="open"],
+    :focus-visible
+  ):not([aria-disabled="true"]) {
+  color: var(--ui-foreground);
+  background: var(--ui-accent);
+}
+
+[data-radix-menu-content]
+  [role^="menuitem"]:is(
+    [data-highlighted],
+    [data-state="open"],
+    :focus-visible
+  ):not([aria-disabled="true"])
+  svg:not([data-fixed-color]) {
+  color: var(--ui-muted-foreground);
+  fill: currentColor;
+}
+
+/* Inline code in documents uses the text color on a muted fill. */
+.ProseMirror code.inline.inline {
+  color: var(--ui-foreground);
+  background: var(--ui-muted);
+  border-color: transparent;
+}

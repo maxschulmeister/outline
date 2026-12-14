@@ -1,5 +1,6 @@
 import "@fontsource-variable/instrument-sans";
 import "@fihub/ui/styles.css";
+import "@fihub/ui/upstream.css";
 import { DirectionProvider } from "radix-ui/direction";
 import { observer } from "mobx-react";
 import * as React from "react";
