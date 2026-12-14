@@ -8,7 +8,7 @@ import type { RightSidebarPanel } from "~/stores/UiStore";
 import { Hook, PluginManager } from "~/utils/PluginManager";
 
 interface Props {
-  /** Whether the header is narrow, in which case only icons are shown. */
+  /** Whether only icons are shown, as on mobile. */
   isCompact: boolean;
 }
 

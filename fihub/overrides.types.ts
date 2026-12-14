@@ -10,22 +10,30 @@ import type * as Override3 from "./overrides/app/components/OneTimePasswordInput
 import type * as Upstream3 from "@upstream/app/components/OneTimePasswordInput";
 import type * as Override4 from "./overrides/app/components/Switch";
 import type * as Upstream4 from "@upstream/app/components/Switch";
-import type * as Override5 from "./overrides/app/components/Theme";
-import type * as Upstream5 from "@upstream/app/components/Theme";
-import type * as Override6 from "./overrides/app/components/Tooltip";
-import type * as Upstream6 from "@upstream/app/components/Tooltip";
-import type * as Override7 from "./overrides/app/components/TooltipContext";
-import type * as Upstream7 from "@upstream/app/components/TooltipContext";
-import type * as Override8 from "./overrides/app/components/primitives/InputSelect";
-import type * as Upstream8 from "@upstream/app/components/primitives/InputSelect";
-import type * as Override9 from "./overrides/app/components/primitives/components/InputSelect";
-import type * as Upstream9 from "@upstream/app/components/primitives/components/InputSelect";
-import type * as Override10 from "./overrides/app/components/primitives/components/Menu";
-import type * as Upstream10 from "@upstream/app/components/primitives/components/Menu";
-import type * as Override11 from "./overrides/app/scenes/Document/components/SidebarLayout";
-import type * as Upstream11 from "@upstream/app/scenes/Document/components/SidebarLayout";
-import type * as Override12 from "./overrides/shared/styles/theme";
-import type * as Upstream12 from "@upstream/shared/styles/theme";
+import type * as Override5 from "./overrides/app/components/Tabs/Tab";
+import type * as Upstream5 from "@upstream/app/components/Tabs/Tab";
+import type * as Override6 from "./overrides/app/components/Theme";
+import type * as Upstream6 from "@upstream/app/components/Theme";
+import type * as Override7 from "./overrides/app/components/Tooltip";
+import type * as Upstream7 from "@upstream/app/components/Tooltip";
+import type * as Override8 from "./overrides/app/components/TooltipContext";
+import type * as Upstream8 from "@upstream/app/components/TooltipContext";
+import type * as Override9 from "./overrides/app/components/primitives/InputSelect";
+import type * as Upstream9 from "@upstream/app/components/primitives/InputSelect";
+import type * as Override10 from "./overrides/app/components/primitives/components/InputSelect";
+import type * as Upstream10 from "@upstream/app/components/primitives/components/InputSelect";
+import type * as Override11 from "./overrides/app/components/primitives/components/Menu";
+import type * as Upstream11 from "@upstream/app/components/primitives/components/Menu";
+import type * as Override12 from "./overrides/app/scenes/Document/components/History/HighlightChangesControl";
+import type * as Upstream12 from "@upstream/app/scenes/Document/components/History/HighlightChangesControl";
+import type * as Override13 from "./overrides/app/scenes/Document/components/SidebarLayout";
+import type * as Upstream13 from "@upstream/app/scenes/Document/components/SidebarLayout";
+import type * as Override14 from "./overrides/app/scenes/Search/components/SearchInput";
+import type * as Upstream14 from "@upstream/app/scenes/Search/components/SearchInput";
+import type * as Override15 from "./overrides/app/scenes/Settings/components/ImageInput";
+import type * as Upstream15 from "@upstream/app/scenes/Settings/components/ImageInput";
+import type * as Override16 from "./overrides/shared/styles/theme";
+import type * as Upstream16 from "@upstream/shared/styles/theme";
 
 export type Matches<Override extends Upstream, Upstream> = [Override, Upstream];
 
@@ -43,4 +51,8 @@ export type OverrideChecks = [
   Matches<typeof Override10, typeof Upstream10>,
   Matches<typeof Override11, typeof Upstream11>,
   Matches<typeof Override12, typeof Upstream12>,
+  Matches<typeof Override13, typeof Upstream13>,
+  Matches<typeof Override14, typeof Upstream14>,
+  Matches<typeof Override15, typeof Upstream15>,
+  Matches<typeof Override16, typeof Upstream16>,
 ];

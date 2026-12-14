@@ -215,7 +215,7 @@ function DocumentHeader({
               />
             </Action>
           )}
-          <DocumentSidebarActions isCompact={isCompact || isMobile} />
+          <DocumentSidebarActions isCompact={isMobile} />
           {!isEditing && !isRevision && can.update && (
             <Action>
               <ShareButton document={document} />
