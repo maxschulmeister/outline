@@ -8,18 +8,29 @@ export const UPSTREAM_PREFIX = "@upstream/";
 /** Import prefix that resolves to fork-only modules in the fihub directory. */
 export const FIHUB_PREFIX = "@fihub/";
 
+/** Packages that fork modules replace, by import specifier. */
+export const PACKAGES: Record<string, string> = {
+  "outline-icons": "fihub/icons/index.tsx",
+};
+
 export interface OverridesOptions {
   /** The project root that upstream paths are relative to. */
   root: string;
   /** The directory that mirrors the project root with replacement files. */
   dir: string;
+  /**
+   * Replacement modules for packages, by import specifier, relative to the
+   * root. Imports from the replacement's own directory reach the package.
+   */
+  packages?: Record<string, string>;
 }
 
 /**
  * Vite plugin that replaces a project file with the file at the same relative
  * path in the overrides directory, so the fork can change upstream modules
  * without editing them. An override reaches the module it replaces through
- * `@upstream/<path>`, and fork-only modules through `@fihub/<path>`. Overrides apply to the client build only; the server
+ * `@upstream/<path>`, and fork-only modules through `@fihub/<path>`. Imports
+ * of a package listed in `packages` resolve to its replacement module. Overrides apply to the client build only; the server
  * keeps running upstream code.
  *
  * @param options the project root and the overrides directory.
@@ -29,6 +40,7 @@ export function overrides(options: OverridesOptions): Plugin {
   // Vite resolves modules to real paths, so compare against real paths too.
   const root = fs.realpathSync(options.root);
   const dir = path.join(root, path.relative(options.root, options.dir));
+  const packages = options.packages ?? PACKAGES;
 
   return {
     name: "fihub-overrides",
@@ -39,6 +51,20 @@ export function overrides(options: OverridesOptions): Plugin {
       if (source.startsWith(UPSTREAM_PREFIX)) {
         return this.resolve(
           path.join(root, source.slice(UPSTREAM_PREFIX.length)),
+          importer,
+          resolveOptions
+        );
+      }
+
+      const replacement = packages[source];
+      if (
+        replacement &&
+        !importer?.startsWith(
+          path.dirname(path.join(root, replacement)) + path.sep
+        )
+      ) {
+        return this.resolve(
+          path.join(root, replacement),
           importer,
           resolveOptions
         );

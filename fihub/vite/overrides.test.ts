@@ -12,7 +12,10 @@ import { overrides } from "./overrides";
  * @param files file contents keyed by path relative to the project root.
  * @returns the bundled code.
  */
-async function bundle(files: Record<string, string>) {
+async function bundle(
+  files: Record<string, string>,
+  packages: Record<string, string> = {}
+) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "fihub-overrides-"));
   for (const [file, content] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
@@ -23,7 +26,9 @@ async function bundle(files: Record<string, string>) {
     root,
     configFile: false,
     logLevel: "silent",
-    plugins: [overrides({ root, dir: path.join(root, "fihub/overrides") })],
+    plugins: [
+      overrides({ root, dir: path.join(root, "fihub/overrides"), packages }),
+    ],
     resolve: { alias: { "~": path.join(root, "app") } },
     build: {
       write: false,
@@ -81,6 +86,23 @@ describe("overrides", () => {
     });
 
     expect(code).toContain("from fihub");
+  });
+
+  it("replaces a package with a fihub module, which still reaches the package", async () => {
+    const code = await bundle(
+      {
+        "app/index.ts": `import { label } from "labels"; console.log(label);`,
+        "node_modules/labels/package.json": `{ "name": "labels", "main": "index.js" }`,
+        "node_modules/labels/index.js": `export const label = "package";`,
+        "fihub/labels/index.ts": [
+          `import { label as original } from "labels";`,
+          `export const label = original + " replaced";`,
+        ].join("\n"),
+      },
+      { labels: "fihub/labels/index.ts" }
+    );
+
+    expect(code).toContain("package replaced");
   });
 
   it("keeps modules that have no override", async () => {
