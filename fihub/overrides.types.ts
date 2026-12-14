@@ -2,4 +2,13 @@
 
 export type Matches<Override extends Upstream, Upstream> = [Override, Upstream];
 
-export type OverrideChecks = [];
+export type OverrideChecks = [
+  Matches<
+    typeof import("./overrides/app/components/Theme"),
+    typeof import("@upstream/app/components/Theme")
+  >,
+  Matches<
+    typeof import("./overrides/shared/styles/theme"),
+    typeof import("@upstream/shared/styles/theme")
+  >,
+];

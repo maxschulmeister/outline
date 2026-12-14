@@ -2627,6 +2627,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@fontsource-variable/instrument-sans@npm:5.3.1":
+  version: 5.3.1
+  resolution: "@fontsource-variable/instrument-sans@npm:5.3.1"
+  checksum: 10c0/1d3ed75278f7fdb915a5b00af17540e0bd27efcb6f762f7731876a36ed36f25bb931a48b2a31ee903123ab8360abe0ed5f94e9c3785f093692af98b5aa5726d5
+  languageName: node
+  linkType: hard
+
 "@fortawesome/fontawesome-common-types@npm:7.3.1":
   version: 7.3.1
   resolution: "@fortawesome/fontawesome-common-types@npm:7.3.1"
@@ -5020,6 +5027,16 @@ __metadata:
     tslib: "npm:^2.8.1"
     tsyringe: "npm:^4.10.0"
   checksum: 10c0/949231ca9daf84534bfe255f28a856df497302fed294d227c6a28e50f5cfb67ed1d91afe6db787b88294ce042295243dbcb44455fe2efa5ed07428a74392eec9
+  languageName: node
+  linkType: hard
+
+"@phosphor-icons/react@npm:2.1.10":
+  version: 2.1.10
+  resolution: "@phosphor-icons/react@npm:2.1.10"
+  peerDependencies:
+    react: ">= 16.8"
+    react-dom: ">= 16.8"
+  checksum: 10c0/9a469e1bdcabcd3db02eda13142d57be250847ebbeb82b33c8900580a6a23ed4f411dbb9b9deacef726ff3fa8ffc960c8868b518e448bd2cee654cedf3fa4bda
   languageName: node
   linkType: hard
 
@@ -16863,6 +16880,7 @@ __metadata:
     "@faker-js/faker": "npm:^10.6.0"
     "@fast-csv/parse": "npm:^5.0.8"
     "@firecrawl/pdf-inspector": "npm:^1.27.2"
+    "@fontsource-variable/instrument-sans": "npm:5.3.1"
     "@fortawesome/fontawesome-svg-core": "npm:^7.3.1"
     "@fortawesome/free-brands-svg-icons": "npm:^7.3.1"
     "@fortawesome/free-solid-svg-icons": "npm:^7.3.1"
@@ -16887,6 +16905,7 @@ __metadata:
     "@octokit/openapi-webhooks-types": "npm:^12.2.0"
     "@outlinewiki/koa-passport": "npm:^4.2.1"
     "@outlinewiki/passport-azure-ad-oauth2": "npm:^0.1.0"
+    "@phosphor-icons/react": "npm:2.1.10"
     "@relative-ci/agent": "npm:^4.3.1"
     "@sentry/node": "npm:^10.78.0"
     "@sentry/react": "npm:^10.78.0"

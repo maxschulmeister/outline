@@ -72,6 +72,17 @@ describe("overrides", () => {
     expect(code).toContain("upstream with override");
   });
 
+  it("resolves @fihub to the fihub directory", async () => {
+    const code = await bundle({
+      "app/index.ts": `import { label } from "~/components/Label"; console.log(label);`,
+      "app/components/Label.ts": `export const label = "upstream";`,
+      "fihub/overrides/app/components/Label.ts": `export { label } from "@fihub/labels";`,
+      "fihub/labels.ts": `export const label = "from fihub";`,
+    });
+
+    expect(code).toContain("from fihub");
+  });
+
   it("keeps modules that have no override", async () => {
     const code = await bundle({
       "app/index.ts": `import { label } from "~/components/Label"; console.log(label);`,

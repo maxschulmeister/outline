@@ -43,6 +43,7 @@
       "plugins/*": ["./plugins/*"],
       // Upstream modules that fihub/overrides replaces, see fihub/vite/overrides.ts.
       "@upstream/*": ["./*"],
+      "@fihub/*": ["./fihub/*"],
       // These packages ship types only via their exports map, which
       // resolvePackageJsonExports disables; point tsc at their declaration entries.
       "vite": ["./node_modules/vite/dist/node/index.d.ts"],

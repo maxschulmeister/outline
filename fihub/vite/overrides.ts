@@ -5,6 +5,9 @@ import type { Plugin } from "vite";
 /** Import prefix that resolves to the upstream module, skipping overrides. */
 export const UPSTREAM_PREFIX = "@upstream/";
 
+/** Import prefix that resolves to fork-only modules in the fihub directory. */
+export const FIHUB_PREFIX = "@fihub/";
+
 export interface OverridesOptions {
   /** The project root that upstream paths are relative to. */
   root: string;
@@ -16,7 +19,7 @@ export interface OverridesOptions {
  * Vite plugin that replaces a project file with the file at the same relative
  * path in the overrides directory, so the fork can change upstream modules
  * without editing them. An override reaches the module it replaces through
- * `@upstream/<path>`. Overrides apply to the client build only; the server
+ * `@upstream/<path>`, and fork-only modules through `@fihub/<path>`. Overrides apply to the client build only; the server
  * keeps running upstream code.
  *
  * @param options the project root and the overrides directory.
@@ -36,6 +39,14 @@ export function overrides(options: OverridesOptions): Plugin {
       if (source.startsWith(UPSTREAM_PREFIX)) {
         return this.resolve(
           path.join(root, source.slice(UPSTREAM_PREFIX.length)),
+          importer,
+          resolveOptions
+        );
+      }
+
+      if (source.startsWith(FIHUB_PREFIX)) {
+        return this.resolve(
+          path.join(root, "fihub", source.slice(FIHUB_PREFIX.length)),
           importer,
           resolveOptions
         );
