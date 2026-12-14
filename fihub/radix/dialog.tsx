@@ -2,6 +2,7 @@ import * as DialogPrimitive from "@ui-sdk/react/dialog";
 import * as React from "react";
 import {
   asChildProps,
+  portalContainer,
   type DismissHandlers,
   focusProps,
   preventsDismiss,
@@ -52,6 +53,7 @@ export function Root({
   return (
     <DialogContext.Provider value={context}>
       <DialogPrimitive.Dialog
+        container={portalContainer()}
         open={isOpen}
         modal={modal}
         onOpenChange={(next, details) => {

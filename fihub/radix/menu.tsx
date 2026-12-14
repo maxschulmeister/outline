@@ -2,6 +2,7 @@ import * as MenuPrimitive from "@ui-sdk/react/menu";
 import * as React from "react";
 import {
   asChildProps,
+  portalContainer,
   type DismissHandlers,
   focusProps,
   preventsDismiss,
@@ -77,6 +78,7 @@ function Root({
   return (
     <RootContext.Provider value={context}>
       <MenuPrimitive.Menu
+        container={portalContainer()}
         open={isOpen}
         modal={modal ? "pointer" : false}
         onOpenChange={(next, details) => {

@@ -72,8 +72,8 @@
   height: auto;
 }
 
-/* UI SDK focuses menu content as it opens. Upstream menus show focus on the
-   highlighted item, not on the menu. */
-[data-radix-menu-content]:focus-visible {
+/* UI SDK focuses popup content as it opens. Upstream popups show focus on
+   the control inside them, not on the popup. */
+:where([data-slot$="-content"]):focus-visible {
   outline: none;
 }

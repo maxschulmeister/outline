@@ -1,6 +1,7 @@
 import * as React from "react";
 import { shortcutSeparator } from "@shared/utils/keyboard";
 import useMobile from "~/hooks/useMobile";
+import { portalContainer } from "@fihub/radix/popup";
 import {
   Tooltip as TooltipRoot,
   TooltipContent,
@@ -85,6 +86,7 @@ function Tooltip({
 
   return (
     <TooltipRoot
+      container={portalContainer()}
       delay={delayDuration}
       defaultOpen={defaultOpen}
       open={open}

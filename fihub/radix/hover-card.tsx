@@ -1,6 +1,11 @@
 import * as HoverCardPrimitive from "@ui-sdk/react/hover-card";
 import * as React from "react";
-import { asChildProps, radixVariables, useOpenState } from "./popup";
+import {
+  asChildProps,
+  portalContainer,
+  radixVariables,
+  useOpenState,
+} from "./popup";
 
 // Replaces radix-ui/hover-card with the UI SDK hover card, see
 // fihub/vite/overrides.ts. Content renders in the browser's top layer, so the
@@ -29,6 +34,7 @@ export function Root({
   return (
     <OpenContext.Provider value={isOpen}>
       <HoverCardPrimitive.HoverCard
+        container={portalContainer()}
         open={isOpen}
         delay={openDelay}
         closeDelay={closeDelay}

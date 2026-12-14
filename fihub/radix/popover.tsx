@@ -2,6 +2,7 @@ import * as PopoverPrimitive from "@ui-sdk/react/popover";
 import * as React from "react";
 import {
   asChildProps,
+  portalContainer,
   type DismissHandlers,
   focusProps,
   preventsDismiss,
@@ -62,6 +63,7 @@ export function Root({
   return (
     <PopoverContext.Provider value={context}>
       <PopoverPrimitive.Popover
+        container={portalContainer()}
         open={isOpen}
         modal={modal}
         onOpenChange={(next, details) => {

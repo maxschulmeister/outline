@@ -24,6 +24,7 @@ export const PACKAGES: Record<string, string> = {
   "radix-ui/tabs": "fihub/radix/tabs.tsx",
   "radix-ui/toolbar": "fihub/radix/toolbar.tsx",
   "radix-ui/visually-hidden": "fihub/radix/visually-hidden.tsx",
+  vaul: "fihub/radix/vaul.tsx",
 };
 
 export interface OverridesOptions {

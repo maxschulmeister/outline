@@ -13,6 +13,18 @@ export interface DismissHandlers {
   onCloseAutoFocus?: (event: Event) => void;
 }
 
+/**
+ * The element UI SDK popups render into. UI SDK renders popups where they are
+ * declared, so events inside them bubble to surrounding elements, such as a
+ * label that forwards clicks to its control. Rendering into the body, as Radix
+ * portals do, keeps upstream event handling as it was.
+ *
+ * @returns the document body, or undefined outside a browser.
+ */
+export function portalContainer() {
+  return typeof document === "undefined" ? undefined : document.body;
+}
+
 /** The change details UI SDK passes to `onOpenChange`. */
 interface Details {
   reason: string;
@@ -150,10 +162,22 @@ export function asChildProps(
   asChild: boolean | undefined,
   children: React.ReactNode
 ) {
-  if (asChild && React.isValidElement(children)) {
-    return { render: children };
+  if (!asChild || !React.isValidElement(children)) {
+    return { children };
   }
-  return { children };
+
+  // A UI SDK part sets a ref and attributes on its element, which a fragment
+  // cannot take. Use the fragment's only element, or a wrapper that does not
+  // affect layout.
+  if (children.type === React.Fragment) {
+    const inner = React.Children.toArray(
+      (children.props as { children?: React.ReactNode }).children
+    );
+    return inner.length === 1 && React.isValidElement(inner[0])
+      ? { render: inner[0] }
+      : { render: <span style={{ display: "contents" }}>{inner}</span> };
+  }
+  return { render: children };
 }
 
 /**
