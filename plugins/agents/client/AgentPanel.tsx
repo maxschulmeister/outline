@@ -1,24 +1,30 @@
 import {
+  ActionBarPrimitive,
   AssistantRuntimeProvider,
+  AuiIf,
   ComposerPrimitive,
+  MessagePrimitive,
   ThreadPrimitive,
   useExternalStoreRuntime,
   type ThreadMessageLike,
 } from "@assistant-ui/react";
 import { projectPiThreadMessages } from "@assistant-ui/react-pi";
 import { LexicalComposerInput } from "@assistant-ui/react-lexical";
-import { PlusIcon, TrashIcon } from "outline-icons";
-import { useMemo, useState } from "react";
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  CheckIcon,
+  CopyIcon,
+  PlusIcon,
+  StopIcon,
+  TrashIcon,
+} from "@phosphor-icons/react";
+import { type ReactNode, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
-import styled from "styled-components";
-import { s } from "@shared/styles";
 import { errToString } from "@shared/utils/error";
-import Button from "~/components/Button";
-import Flex from "~/components/Flex";
 import { InputSelect } from "~/components/InputSelect";
 import { useSplitView } from "~/components/SplitView/context";
-import Text from "~/components/Text";
 import useKeyDown from "~/hooks/useKeyDown";
 import usePersistedState from "~/hooks/usePersistedState";
 import useRequest from "~/hooks/useRequest";
@@ -51,6 +57,13 @@ import {
 } from "./models";
 import { send } from "./send";
 import { useAgentSettings } from "./useAgentSettings";
+import { MarkdownText } from "@fihub/ui/assistant-ui/elements/markdown-text";
+import { TooltipIconButton } from "@fihub/ui/assistant-ui/elements/tooltip-icon-button";
+import { Button } from "@fihub/ui/components/button";
+import {
+  NativeSelect,
+  NativeSelectOption,
+} from "@fihub/ui/components/native-select";
 
 /**
  * Shows private chats for the document in this pane.
@@ -331,159 +344,192 @@ function Conversation({ documentId }: { documentId: string }) {
 
   return (
     <AssistantRuntimeProvider runtime={runtime}>
-      <Panel column auto gap={12}>
+      <div className="flex min-h-0 flex-1 flex-col gap-3 px-4 pb-4 text-sm wrap-anywhere">
         {confirmDelete ? (
-          <Flex gap={8} align="center" wrap>
-            <Text size="small">{t("Delete this chat?")}</Text>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="me-auto">{t("Delete this chat?")}</span>
             <Button
-              neutral
+              variant="outline"
               disabled={busy}
               onClick={() => setConfirmDelete(false)}
             >
               {t("Cancel")}
             </Button>
-            <Button danger disabled={busy} onClick={handleDelete}>
+            <Button
+              variant="destructive"
+              disabled={busy}
+              onClick={handleDelete}
+            >
               {t("Delete")}
             </Button>
-          </Flex>
+          </div>
         ) : (
           !!chats?.length && (
-            <Flex gap={4} align="center">
-              <ChatSelect
+            <div className="flex items-center gap-1">
+              <NativeSelect
+                className="min-w-0 flex-1"
                 aria-label={t("Private chats")}
                 disabled={disabled}
                 value={chat?.id ?? ""}
                 onChange={(event) => handleSelect(event.target.value)}
               >
-                <option value="">{t("New chat")}</option>
+                <NativeSelectOption value="">
+                  {t("New chat")}
+                </NativeSelectOption>
                 {chats.map(({ id, title }) => (
-                  <option value={id} key={id}>
+                  <NativeSelectOption value={id} key={id}>
                     {title}
-                  </option>
+                  </NativeSelectOption>
                 ))}
-              </ChatSelect>
+              </NativeSelect>
               {chat && (
                 <>
-                  <Button
-                    neutral
-                    borderOnHover
+                  <TooltipIconButton
+                    tooltip={t("New chat")}
+                    className="size-8"
                     disabled={disabled}
-                    icon={<PlusIcon />}
-                    aria-label={t("New chat")}
                     onClick={() => handleSelect("")}
-                  />
-                  <Button
-                    neutral
-                    borderOnHover
+                  >
+                    <PlusIcon />
+                  </TooltipIconButton>
+                  <TooltipIconButton
+                    tooltip={t("Delete chat")}
+                    className="size-8"
                     disabled={disabled}
-                    icon={<TrashIcon />}
-                    aria-label={t("Delete chat")}
                     onClick={() => setConfirmDelete(true)}
-                  />
+                  >
+                    <TrashIcon />
+                  </TooltipIconButton>
                 </>
               )}
-            </Flex>
+            </div>
           )
         )}
-        <Viewport role="log" aria-label={t("Private chat")} aria-busy={!!run}>
-          {!messages.length && settings?.enabled && settings.provider && (
-            <Text type="secondary" size="small">
-              {t(
-                "Ask a question or suggest an edit. Only you can see this chat."
-              )}
-            </Text>
-          )}
-          <ThreadPrimitive.Messages>
-            {({ message }) => (
-              <Message $user={message.role === "user"} dir="auto">
-                {message.content.map((part, index) =>
-                  part.type !== "text" ? null : message.role === "user" ? (
-                    <MessageText key={index} text={part.text} />
-                  ) : (
-                    part.text
-                  )
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <ThreadPrimitive.Viewport
+            role="log"
+            aria-label={t("Private chat")}
+            aria-busy={!!run}
+            className="flex flex-1 flex-col gap-5 overflow-y-auto overscroll-contain"
+          >
+            {!messages.length && settings?.enabled && settings.provider && (
+              <p className="text-muted-foreground">
+                {t(
+                  "Ask a question or suggest an edit. Only you can see this chat."
                 )}
-              </Message>
+              </p>
             )}
-          </ThreadPrimitive.Messages>
-          {run && !run.reply && <Text type="secondary">{t("Thinking…")}</Text>}
-          {!run && chat?.canUndo && (
-            <Flex align="center" justify="space-between" gap={8}>
-              <Text type="secondary" size="small">
-                {t("The agent edited the document.")}
-              </Text>
-              <Button
-                neutral
-                borderOnHover
-                disabled={disabled}
-                onClick={handleUndo}
-              >
-                {t("Undo")}
-              </Button>
-            </Flex>
-          )}
-          {!run && chat?.patch && (
-            <Review column gap={8}>
-              <Text weight="xbold">{t("Before")}</Text>
-              <Excerpt>{chat.patch.findText}</Excerpt>
-              <Text weight="xbold">{t("After")}</Text>
-              {chat.patch.text ? (
-                <Excerpt>{chat.patch.text}</Excerpt>
-              ) : (
-                <Text type="secondary">{t("Text removed")}</Text>
-              )}
-              <Button
-                disabled={disabled || confirmDelete || !settings?.enabled}
-                onClick={handleApply}
-              >
-                {t("Apply edit")}
-              </Button>
-            </Review>
-          )}
-        </Viewport>
+            <ThreadPrimitive.Messages>
+              {({ message }) =>
+                message.role === "user" ? <UserMessage /> : <AssistantMessage />
+              }
+            </ThreadPrimitive.Messages>
+            {run && !run.reply && (
+              <p className="text-muted-foreground animate-pulse motion-reduce:animate-none">
+                {t("Thinking…")}
+              </p>
+            )}
+            {!run && chat?.canUndo && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted-foreground">
+                  {t("The agent edited the document.")}
+                </span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={disabled}
+                  onClick={handleUndo}
+                >
+                  {t("Undo")}
+                </Button>
+              </div>
+            )}
+            {!run && chat?.patch && (
+              <div className="flex flex-col gap-2 rounded-xl border p-3">
+                <span className="text-xs font-medium text-muted-foreground">
+                  {t("Before")}
+                </span>
+                <Excerpt>{chat.patch.findText}</Excerpt>
+                <span className="text-xs font-medium text-muted-foreground">
+                  {t("After")}
+                </span>
+                {chat.patch.text ? (
+                  <Excerpt>{chat.patch.text}</Excerpt>
+                ) : (
+                  <span className="text-muted-foreground">
+                    {t("Text removed")}
+                  </span>
+                )}
+                <Button
+                  className="mt-1"
+                  disabled={disabled || confirmDelete || !settings?.enabled}
+                  onClick={handleApply}
+                >
+                  {t("Apply edit")}
+                </Button>
+              </div>
+            )}
+          </ThreadPrimitive.Viewport>
+          <ThreadPrimitive.ScrollToBottom asChild>
+            <TooltipIconButton
+              tooltip={t("Scroll to bottom")}
+              variant="outline"
+              className="absolute bottom-2 left-1/2 size-8 -translate-x-1/2 rounded-full disabled:invisible"
+            >
+              <ArrowDownIcon />
+            </TooltipIconButton>
+          </ThreadPrimitive.ScrollToBottom>
+        </div>
         {!!(settingsError || listError || error) && (
-          <Text role="alert" type="danger" size="small">
+          <p role="alert" className="text-destructive">
             {settingsError || error || errToString(listError)}
-          </Text>
+          </p>
         )}
         {!!listError && (
-          <Button neutral onClick={reloadChats}>
+          <Button variant="outline" onClick={reloadChats}>
             {t("Try again")}
           </Button>
         )}
         {settings &&
           (!settings.enabled ? (
-            <Text size="small">
+            <p>
               {t(
                 "An admin must enable MCP in this workspace before you can chat."
               )}
-            </Text>
+            </p>
           ) : !settings.provider ? (
-            <Link to={settingsPath("ai")}>
+            <Link
+              to={settingsPath("ai")}
+              className="text-primary underline-offset-4 hover:underline"
+            >
               {t("Connect a provider in settings")}
             </Link>
           ) : full ? (
-            <Text size="small">
+            <p>
               {t(
                 "This chat has reached 50 turns. Start a new chat to continue."
               )}
-            </Text>
+            </p>
           ) : (
-            <Composer>
-              <Prompt
-                aria-label={t("Message")}
-                placeholder={t("Ask about this document…")}
-                directiveChip={SelectionBadge}
-                cancelOnEscape={false}
-              >
-                <SelectionBadges documentId={documentId} />
-              </Prompt>
-              <Flex align="flex-end" justify="space-between" gap={8}>
-                <ModelControls align="center" gap={6} wrap>
+            <ComposerPrimitive.Root className="flex w-full cursor-text flex-col gap-2 rounded-2xl border border-foreground/10 bg-muted/30 p-2 transition-[border-color] focus-within:border-foreground/25">
+              <div className="px-1.5 pt-1">
+                <LexicalComposerInput
+                  className="relative max-h-40 overflow-y-auto text-base md:text-sm [&_.aui-lexical-input]:whitespace-pre-wrap [&_.aui-lexical-input]:outline-none [&_.aui-lexical-placeholder]:pointer-events-none [&_.aui-lexical-placeholder]:absolute [&_.aui-lexical-placeholder]:inset-x-0 [&_.aui-lexical-placeholder]:top-0 [&_.aui-lexical-placeholder]:text-muted-foreground"
+                  aria-label={t("Message")}
+                  placeholder={t("Ask about this document…")}
+                  directiveChip={SelectionBadge}
+                  cancelOnEscape={false}
+                >
+                  <SelectionBadges documentId={documentId} />
+                </LexicalComposerInput>
+              </div>
+              <div className="flex items-end justify-between gap-2">
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
                   {modelOptions.length > 0 &&
                     settings.provider &&
                     settings.model && (
-                      <CompactSelect
+                      <InputSelect
+                        className={compactSelect}
                         label={t("Model")}
                         labelHidden
                         aria-label={t("Model")}
@@ -499,7 +545,8 @@ function Conversation({ documentId }: { documentId: string }) {
                       />
                     )}
                   {thinkingOptions.length > 0 && activeThinkingLevel && (
-                    <CompactSelect
+                    <InputSelect
+                      className={compactSelect}
                       label={t("Reasoning")}
                       labelHidden
                       aria-label={t("Reasoning")}
@@ -516,21 +563,33 @@ function Conversation({ documentId }: { documentId: string }) {
                       nude
                     />
                   )}
-                </ModelControls>
+                </div>
                 {run ? (
                   <ComposerPrimitive.Cancel asChild>
-                    <Button neutral>{t("Stop")}</Button>
+                    <TooltipIconButton
+                      tooltip={t("Stop")}
+                      variant="default"
+                      className="size-7 rounded-full"
+                    >
+                      <StopIcon weight="fill" />
+                    </TooltipIconButton>
                   </ComposerPrimitive.Cancel>
                 ) : (
                   <ComposerPrimitive.Send asChild>
-                    <Button>{t("Send")}</Button>
+                    <TooltipIconButton
+                      tooltip={t("Send")}
+                      variant="default"
+                      className="size-7 rounded-full"
+                    >
+                      <ArrowUpIcon />
+                    </TooltipIconButton>
                   </ComposerPrimitive.Send>
                 )}
-              </Flex>
-            </Composer>
+              </div>
+            </ComposerPrimitive.Root>
           ))}
         {settings?.enabled && settings.provider && !full && (
-          <Text size="xsmall" type="secondary">
+          <p className="text-xs text-muted-foreground">
             {t(
               "The document, your message, and recent chat history are sent to {{provider}}.",
               {
@@ -540,108 +599,61 @@ function Conversation({ documentId }: { documentId: string }) {
                 ),
               }
             )}
-          </Text>
+          </p>
         )}
-      </Panel>
+      </div>
     </AssistantRuntimeProvider>
   );
 }
 
-const Panel = styled(Flex)`
-  padding: 0 16px 16px;
-  font-size: 14px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-`;
+/** Classes for the model and reasoning selects in the composer. */
+const compactSelect =
+  "h-6 w-auto max-w-full gap-1 px-1.5 text-xs font-medium text-muted-foreground";
 
-const ChatSelect = styled.select`
-  flex: 1;
-  min-width: 0;
-  padding: 6px;
-  border: 1px solid ${s("inputBorder")};
-  border-radius: 6px;
-  background: ${s("background")};
-  color: inherit;
-`;
+/** A user message, which shows quoted passages as badges. */
+function UserMessage() {
+  return (
+    <MessagePrimitive.Root className="ms-auto w-fit max-w-[90%] rounded-2xl bg-muted px-3.5 py-2 whitespace-pre-wrap select-text">
+      <MessagePrimitive.Parts components={{ Text: UserText }} />
+    </MessagePrimitive.Root>
+  );
+}
 
-const ModelControls = styled(Flex)`
-  flex: 1;
-  min-width: 0;
-  row-gap: 4px;
-`;
+function UserText({ text }: { text: string }) {
+  return <MessageText text={text} />;
+}
 
-const CompactSelect = styled(InputSelect)`
-  color: ${s("textSecondary")};
-  font-weight: 500;
-  font-size: 12px;
-  height: 24px;
-  max-width: 100%;
+/** An assistant reply, rendered as markdown with a copy action. */
+function AssistantMessage() {
+  const { t } = useTranslation();
 
-  & > * {
-    min-height: 24px;
-    line-height: 24px !important;
-  }
-`;
+  return (
+    <MessagePrimitive.Root className="group/message flex flex-col gap-1 leading-relaxed select-text">
+      <MessagePrimitive.Parts components={{ Text: MarkdownText }} />
+      <ActionBarPrimitive.Root
+        hideWhenRunning
+        autohide="not-last"
+        className="-ms-1 flex gap-1 text-muted-foreground"
+      >
+        <ActionBarPrimitive.Copy asChild>
+          <TooltipIconButton tooltip={t("Copy")}>
+            <AuiIf condition={(state) => state.message.isCopied}>
+              <CheckIcon />
+            </AuiIf>
+            <AuiIf condition={(state) => !state.message.isCopied}>
+              <CopyIcon />
+            </AuiIf>
+          </TooltipIconButton>
+        </ActionBarPrimitive.Copy>
+      </ActionBarPrimitive.Root>
+    </MessagePrimitive.Root>
+  );
+}
 
-const Viewport = styled(ThreadPrimitive.Viewport)`
-  flex: 1;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-`;
-
-const Message = styled.div<{ $user: boolean }>`
-  white-space: pre-wrap;
-  user-select: text;
-  margin-block-end: 16px;
-  ${(props) =>
-    props.$user &&
-    `
-    background: ${props.theme.backgroundSecondary};
-    padding: 8px 12px;
-    border-radius: 12px;
-    width: fit-content;
-    margin-inline-start: auto;
-    max-width: 90%;
-  `}
-`;
-
-const Review = styled(Flex)`
-  border: 1px solid ${s("divider")};
-  border-radius: 10px;
-  padding: 12px;
-`;
-
-const Excerpt = styled.pre`
-  white-space: pre-wrap;
-  margin: 0;
-  user-select: text;
-  font-size: 13px;
-`;
-
-const Composer = styled(ComposerPrimitive.Root)`
-  border: 1px solid ${s("inputBorder")};
-  border-radius: 12px;
-  padding: 8px 8px 8px 12px;
-  &:focus-within {
-    border-color: ${s("inputBorderFocused")};
-  }
-`;
-
-const Prompt = styled(LexicalComposerInput)`
-  position: relative;
-  max-height: 160px;
-  font-size: 16px;
-
-  .aui-lexical-input {
-    outline: none;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
-
-  .aui-lexical-placeholder {
-    position: absolute;
-    inset: 0 0 auto;
-    color: ${s("placeholder")};
-    pointer-events: none;
-  }
-`;
+function Excerpt({ children }: { children: ReactNode }) {
+  return (
+    <pre className="m-0 rounded-md bg-muted/50 p-2 font-mono text-xs whitespace-pre-wrap select-text">
+      {children}
+    </pre>
+  );
+}

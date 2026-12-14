@@ -151,8 +151,9 @@ describe("Agents", () => {
       undefined
     );
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-    vi.stubGlobal("matchMedia", () => ({
-      matches: false,
+    // Reduced motion turns off the streaming text animation of replies.
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(prefers-reduced-motion: reduce)",
       addEventListener: vi.fn(),
       removeEventListener: vi.fn(),
     }));
@@ -320,7 +321,9 @@ describe("Agents", () => {
     });
     await render();
     expect(draft()).toBe("Next question");
-    expect(container.textContent).toContain("![image]");
+    // Replies are markdown, and remote images wait for a click to load.
+    expect(container.textContent).not.toContain("![image]");
+    expect(container.textContent).toContain("Load from example.com");
     expect(container.querySelector("img")).toBeNull();
     expect(container.textContent).toContain(chat.patch.findText);
     expect(container.textContent).toContain(chat.patch.text);

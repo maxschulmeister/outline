@@ -54,10 +54,11 @@
     "> 0.25%, not dead"
   ],
   "dependencies": {
-    "@assistant-ui/core": "0.3.38",
-    "@assistant-ui/react": "0.15.38",
+    "@assistant-ui/core": "0.3.40",
+    "@assistant-ui/react": "0.15.40",
     "@assistant-ui/react-lexical": "0.2.25",
-    "@assistant-ui/react-pi": "0.0.35",
+    "@assistant-ui/react-markdown": "0.14.27",
+    "@assistant-ui/react-pi": "0.0.36",
     "@assistant-ui/store": "^0.3",
     "@assistant-ui/tap": "^0.9",
     "@aws-sdk/client-s3": "^3.1184.0",
@@ -240,6 +241,7 @@
     "react-zoom-pan-pinch": "^3.7.0",
     "reflect-metadata": "^0.2.2",
     "refractor": "^5.0.0",
+    "remark-gfm": "^4.0.1",
     "resolve-path": "^1.4.0",
     "sanitize-filename": "^1.6.5",
     "scroll-into-view-if-needed": "^3.2.1",
