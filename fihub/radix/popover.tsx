@@ -22,7 +22,7 @@ interface PopoverContextValue {
   open: boolean;
   anchor: Measurable | undefined;
   setAnchor: (anchor: Measurable | undefined) => void;
-  handlers: React.MutableRefObject<DismissHandlers | undefined>;
+  handlersRef: React.MutableRefObject<DismissHandlers | undefined>;
 }
 
 const PopoverContext = React.createContext<PopoverContextValue | null>(null);
@@ -52,10 +52,10 @@ export function Root({
 }: RootProps) {
   const [isOpen, setOpen] = useOpenState(open, defaultOpen, onOpenChange);
   const [anchor, setAnchor] = React.useState<Measurable>();
-  const handlers = React.useRef<DismissHandlers>(undefined);
+  const handlersRef = React.useRef<DismissHandlers>(undefined);
 
   const context = React.useMemo(
-    () => ({ open: isOpen, anchor, setAnchor, handlers }),
+    () => ({ open: isOpen, anchor, setAnchor, handlersRef }),
     [isOpen, anchor]
   );
 
@@ -65,7 +65,7 @@ export function Root({
         open={isOpen}
         modal={modal}
         onOpenChange={(next, details) => {
-          if (!next && preventsDismiss(handlers.current, details)) {
+          if (!next && preventsDismiss(handlersRef.current, details)) {
             details.cancel();
             return;
           }
@@ -183,13 +183,15 @@ export const Content = React.forwardRef<HTMLDivElement, ContentProps>(
     },
     ref
   ) => {
-    const { open, anchor, handlers } = usePopoverContext();
-    handlers.current = {
-      onEscapeKeyDown,
-      onPointerDownOutside,
-      onInteractOutside,
-      onFocusOutside,
-    };
+    const { open, anchor, handlersRef } = usePopoverContext();
+    React.useLayoutEffect(() => {
+      handlersRef.current = {
+        onEscapeKeyDown,
+        onPointerDownOutside,
+        onInteractOutside,
+        onFocusOutside,
+      };
+    });
 
     return (
       <PopoverPrimitive.PopoverContent
