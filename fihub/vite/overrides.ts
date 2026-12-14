@@ -13,6 +13,7 @@ export const FIHUB_PREFIX = "@fihub/";
 export const PACKAGES: Record<string, string> = {
   "outline-icons": "fihub/icons/index.tsx",
   "radix-ui/direction": "fihub/radix/direction.tsx",
+  "radix-ui/popover": "fihub/radix/popover.tsx",
   "radix-ui/slot": "fihub/radix/slot.tsx",
   "radix-ui/visually-hidden": "fihub/radix/visually-hidden.tsx",
 };
