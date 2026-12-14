@@ -1,7 +1,7 @@
 name: Fihub image
 
-# Builds the fork on every push to main and publishes it to GHCR.
-# The fihub server polls the "main" tag and deploys new images.
+# Builds the fork on every push to main, publishes it to GHCR, and tells the
+# fihub server to deploy it. The server pulls the "main" tag itself.
 on:
   push:
     branches: [main]
@@ -47,3 +47,13 @@ jobs:
 
       - name: Push
         run: docker push --all-tags "$IMAGE"
+
+      # Returns the server's deploy log. Fails if the new image is unhealthy
+      # and the server rolled back.
+      - name: Deploy
+        env:
+          DEPLOY_TOKEN: ${{ secrets.OUTLINE_DEPLOY_TOKEN }}
+        run: |
+          curl --fail-with-body -sS --max-time 1200 -X POST \
+            -H "X-Deploy-Token: $DEPLOY_TOKEN" \
+            https://wiki.fihub.ai/hooks/outline-deploy
