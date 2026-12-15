@@ -103,6 +103,8 @@ export type MenuItem = {
   onClick?: () => void;
   /** Custom React content to render instead of a standard menu item */
   content?: React.ReactNode;
+  /** Renders a popover that the toolbar button opens instead of a menu, given a function that closes it. */
+  popover?: (onClose: () => void) => React.ReactNode;
   /** Condition to check before preventing the submenu from closing */
   preventCloseCondition?: () => boolean;
 };

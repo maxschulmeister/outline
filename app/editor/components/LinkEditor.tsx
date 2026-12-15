@@ -320,18 +320,18 @@ const LinkEditor: React.FC<Props> = ({
 
 // Match the toolbar button height so the toolbar does not grow.
 const ApplyButton = styled(ButtonSmall)`
-  height: 24px;
+  height: 32px;
 
   ${Inner} {
-    line-height: 24px;
-    min-height: 24px;
+    line-height: 32px;
+    min-height: 32px;
   }
 `;
 
 const InputWrapper = styled(Flex)`
   pointer-events: all;
-  gap: 6px;
-  padding: 6px;
+  gap: 4px;
+  padding: 4px;
   align-items: center;
 `;
 

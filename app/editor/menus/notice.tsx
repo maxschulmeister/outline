@@ -1,5 +1,4 @@
 import { t } from "i18next";
-import { ExpandedIcon } from "outline-icons";
 import { NoticeTypes } from "@shared/editor/nodes/Notice";
 import { findParentNode } from "@shared/editor/queries/findParentNode";
 import type { MenuItem, SelectionContext } from "@shared/editor/types";
@@ -30,7 +29,6 @@ export default function noticeMenuItems(ctx: SelectionContext): MenuItem[] {
       name: "container_notice",
       visible: !ctx.readOnly,
       label: mapping[currentStyle],
-      icon: <ExpandedIcon />,
       children: [
         {
           name: NoticeTypes.Info,

@@ -1,3 +1,4 @@
+import { ExpandedIcon } from "outline-icons";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import styled from "styled-components";
 import { breakpoint } from "@shared/styles/breakpoint";
@@ -22,6 +23,11 @@ import {
   useMenuFilter,
 } from "~/components/Menu/MenuFilter";
 import { MenuContent } from "~/components/primitives/Menu";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "~/components/primitives/Popover";
 import { MenuProvider } from "~/components/primitives/Menu/MenuContext";
 import { Menu, MenuTrigger } from "~/components/primitives/Menu";
 import { useTranslation } from "react-i18next";
@@ -96,12 +102,11 @@ function ToolbarDropdown(props: ToolbarDropdownProps) {
               aria-label={item.label ? undefined : item.tooltip}
               disabled={item.disabled}
             >
-              {item.label && <Label>{item.label}</Label>}
-              {item.icon}
+              <ItemContent item={item} hasMenu />
             </ToolbarButton>
           </MenuTrigger>
           <MenuContent
-            align="end"
+            align="start"
             aria-label={item.tooltip || t("More options")}
             onCloseAutoFocus={handleCloseAutoFocus}
             onEscapeKeyDown={handleEscapeKeyDown}
@@ -116,6 +121,66 @@ function ToolbarDropdown(props: ToolbarDropdownProps) {
         </Menu>
       </MenuProvider>
     </Tooltip>
+  );
+}
+
+/**
+ * Renders a button in the floating toolbar that opens the popover of an item.
+ */
+function ToolbarPopover({ item }: { item: MenuItem }) {
+  const { view } = useEditor();
+  const [isOpen, setIsOpen] = useState(false);
+
+  const handleClose = useCallback(() => {
+    setIsOpen(false);
+    view.focus();
+  }, [view]);
+
+  const handleCloseAutoFocus = useCallback((ev: Event) => {
+    ev.preventDefault();
+  }, []);
+
+  return (
+    <Popover open={isOpen} onOpenChange={setIsOpen}>
+      <Tooltip
+        shortcut={item.shortcut}
+        content={item.tooltip}
+        disabled={isOpen}
+      >
+        <PopoverTrigger>
+          <ToolbarButton
+            data-group={item.group}
+            aria-label={item.tooltip}
+            disabled={item.disabled}
+          >
+            <ItemContent item={item} />
+          </ToolbarButton>
+        </PopoverTrigger>
+      </Tooltip>
+      <PopoverContent
+        aria-label={item.tooltip}
+        minWidth={200}
+        shrink
+        scrollable={false}
+        onCloseAutoFocus={handleCloseAutoFocus}
+      >
+        {isOpen && item.popover?.(handleClose)}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/**
+ * The icon and label of a toolbar item. A label without an icon gets a
+ * chevron when the item opens a menu.
+ */
+function ItemContent({ item, hasMenu }: { item: MenuItem; hasMenu?: boolean }) {
+  return (
+    <>
+      {item.icon}
+      {item.label && <Label>{item.label}</Label>}
+      {hasMenu && item.label && !item.icon && <ExpandedIcon size={18} />}
+    </>
   );
 }
 
@@ -181,7 +246,10 @@ function ToolbarMenu(props: Props) {
           // would eat into the room for them.
           return isMobile ? null : <ToolbarSeparator key={index} />;
         }
-        if (item.visible === false || (!item.skipIcon && !item.icon)) {
+        if (
+          item.visible === false ||
+          (!item.skipIcon && !item.icon && !item.label)
+        ) {
           return null;
         }
         const isActive = item.active ? item.active(state) : false;
@@ -196,6 +264,10 @@ function ToolbarMenu(props: Props) {
               shortcut={item.shortcut}
             />
           );
+        }
+
+        if (item.popover) {
+          return <ToolbarPopover key={index} item={item} />;
         }
 
         if (item.name === "dimensions") {
@@ -216,8 +288,7 @@ function ToolbarMenu(props: Props) {
                 aria-label={item.label ? undefined : item.tooltip}
                 disabled={item.disabled}
               >
-                {item.label && <Label>{item.label}</Label>}
-                {item.icon}
+                <ItemContent item={item} />
               </ToolbarButton>
             </Toolbar.Button>
           </Tooltip>
@@ -251,8 +322,10 @@ const FlexibleWrapper = styled.div<{ $pinned?: boolean }>`
   color: ${s("textSecondary")};
   overflow: hidden;
   display: flex;
-  gap: 6px;
-  padding: 6px;
+  align-items: center;
+  gap: 2px;
+  height: 100%;
+  padding: 4px;
 
   ${breakpoint("mobile", "tablet")`
     justify-content: space-evenly;
@@ -317,8 +390,10 @@ const PinnedSeparator = styled(ToolbarSeparator)`
 `;
 
 const Label = styled.span`
-  font-size: 15px;
+  padding: 0 4px;
+  font-size: 14px;
   font-weight: 500;
+  line-height: 24px;
   color: ${s("text")};
 `;
 

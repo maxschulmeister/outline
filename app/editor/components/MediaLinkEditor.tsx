@@ -160,7 +160,7 @@ const DimensionGroup = styled.div`
 
 const Wrapper = styled(Flex)`
   pointer-events: all;
-  gap: 6px;
-  padding: 6px;
+  gap: 4px;
+  padding: 4px;
   min-width: 350px;
 `;

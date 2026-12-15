@@ -254,15 +254,30 @@ export const SelectionToolbar = observer(function SelectionToolbar(
 
   items = filterExcessSeparators(items);
   items = items.map((item) => {
-    if (item.children && Array.isArray(item.children)) {
-      item.children = item.children.map((child) => {
-        if (child.name === "editImageUrl" || child.name === "editVideoUrl") {
-          child.onClick = () => {
-            setActiveToolbar(Toolbar.Media);
-          };
-        }
-        return child;
-      });
+    const { children } = item;
+    if (children) {
+      // Menus leave out the commands of disabled extensions too, after the
+      // media items get their handlers, as they have no command.
+      item.children = () =>
+        (typeof children === "function" ? children() : children)
+          .map((child) => {
+            if (
+              child.name === "editImageUrl" ||
+              child.name === "editVideoUrl"
+            ) {
+              child.onClick = () => {
+                setActiveToolbar(Toolbar.Media);
+              };
+            }
+            return child;
+          })
+          .filter(
+            (child) =>
+              !child.name ||
+              child.name === "separator" ||
+              child.onClick ||
+              commands[child.name]
+          );
     }
 
     if (item.name === "linkOnImage" || item.name === "addLink") {

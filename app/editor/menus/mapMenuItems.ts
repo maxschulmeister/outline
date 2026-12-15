@@ -5,6 +5,35 @@ import type { CommandFactory } from "@shared/editor/lib/Extension";
 import type { MenuItem } from "@shared/editor/types";
 import type { MenuItem as TMenuItem } from "~/types";
 
+/**
+ * Runs the editor command of a menu item, or its `onClick` without one. The
+ * command is a step of its own in the history.
+ *
+ * @param item - the menu item.
+ * @param commands - the editor command registry.
+ * @param view - the editor view.
+ * @param state - the editor state, used to resolve dynamic attrs.
+ */
+export function runMenuItem(
+  item: MenuItem,
+  commands: Record<string, CommandFactory>,
+  view: EditorView,
+  state: EditorState
+) {
+  if (!item.name) {
+    return;
+  }
+  if (commands[item.name]) {
+    closeHistory(view);
+    commands[item.name](
+      typeof item.attrs === "function" ? item.attrs(state) : item.attrs
+    );
+    closeHistory(view);
+  } else if (item.onClick) {
+    item.onClick();
+  }
+}
+
 const resolveChildren = (
   children: MenuItem[] | (() => MenuItem[]) | undefined
 ): MenuItem[] | undefined =>
@@ -28,20 +57,8 @@ export function mapMenuItems(
   view: EditorView,
   state: EditorState
 ): TMenuItem[] {
-  const handleClick = (item: MenuItem) => () => {
-    if (!item.name) {
-      return;
-    }
-    if (commands[item.name]) {
-      closeHistory(view);
-      commands[item.name](
-        typeof item.attrs === "function" ? item.attrs(state) : item.attrs
-      );
-      closeHistory(view);
-    } else if (item.onClick) {
-      item.onClick();
-    }
-  };
+  const handleClick = (item: MenuItem) => () =>
+    runMenuItem(item, commands, view, state);
 
   return items.map((item) => {
     if (item.name === "separator") {

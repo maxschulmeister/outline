@@ -6,7 +6,7 @@ import styled, { css, keyframes } from "styled-components";
 import { isCode } from "@shared/editor/lib/isCode";
 import { findParentNode } from "@shared/editor/queries/findParentNode";
 import { EditorStyleHelper } from "@shared/editor/styles/EditorStyleHelper";
-import { depths, hairline, s } from "@shared/styles";
+import { borderRadius, depths, hairline, s } from "@shared/styles";
 import { HEADER_HEIGHT } from "~/components/Header";
 import { Portal } from "~/components/Portal";
 import useEventListener from "~/hooks/useEventListener";
@@ -22,6 +22,17 @@ import {
   isTableSelected,
 } from "@shared/editor/queries/table";
 
+/** The height of the editor toolbars, in pixels. */
+export const toolbarHeight = 40;
+
+/** The surface of the editor toolbars, as the menus of the app. */
+export const toolbarBackground = css`
+  background-color: ${s("menuBackground")};
+  box-shadow: ${s("menuShadow")};
+  ${borderRadius(8)}
+  height: ${toolbarHeight}px;
+`;
+
 type Props = {
   align?: "start" | "end" | "center";
   active?: boolean;
@@ -33,9 +44,7 @@ type Props = {
 const defaultPosition = {
   left: -10000,
   top: 0,
-  offset: 0,
   maxWidth: 1000,
-  blockSelection: false,
   visible: false,
 };
 
@@ -51,7 +60,7 @@ function usePosition({
   const { view } = useEditor();
   const { selection } = view.state;
   const [menuWidth, setMenuWidth] = React.useState(0);
-  const menuHeight = 36;
+  const menuHeight = toolbarHeight;
 
   // Measure the menu width after DOM updates to ensure accurate positioning.
   // Runs after every render by design, the width comparison prevents a loop.
@@ -175,9 +184,7 @@ function usePosition({
       return {
         left: Math.round(left + width / 2 - menuWidth / 2 - offsetParent.left),
         top: Math.round(top - menuHeight - offsetParent.top),
-        offset: 0,
         visible: true,
-        blockSelection: false,
         maxWidth: "100%",
       };
     }
@@ -214,26 +221,16 @@ function usePosition({
     )
   );
 
-  // if the menu has been offset to not extend offscreen then we should adjust
-  // the position of the triangle underneath to correctly point to the center
-  // of the selection still
-  const offset = left - (centerOfSelection - menuWidth / 2);
   return {
     left: Math.max(margin, Math.round(left - offsetParent.left)),
     top: Math.round(top - offsetParent.top),
-    offset: Math.round(offset),
     maxWidth: Math.min(window.innerWidth, offsetParent.width) - margin * 2,
-    blockSelection: !!(
-      codeBlock ||
-      colIndex !== undefined ||
-      rowIndex !== undefined ||
-      noticeBlock
-    ),
     visible: true,
   };
 }
 
 function FloatingToolbar({ ref: menuRef, ...props }: Props) {
+  const { view } = useEditor();
   const [isSelectingText, setSelectingText] = React.useState(false);
   const raisedClickAt = React.useRef(0);
 
@@ -251,8 +248,9 @@ function FloatingToolbar({ ref: menuRef, ...props }: Props) {
     setSelectingText(false);
   });
 
-  useEventListener("mousedown", () => {
-    if (!props.active) {
+  // Hide while the mouse selects in the editor, and show on mouse-up.
+  useEventListener("mousedown", (event: MouseEvent) => {
+    if (event.target instanceof Node && view.dom.contains(event.target)) {
       setSelectingText(true);
     }
   });
@@ -325,9 +323,7 @@ function FloatingToolbar({ ref: menuRef, ...props }: Props) {
     <Portal>
       <Wrapper
         active={props.active && position.visible}
-        arrow={!!props.children && !position.blockSelection}
         ref={menuRef}
-        $offset={position.offset}
         style={{
           minWidth: props.width,
           maxWidth: `${position.maxWidth}px`,
@@ -345,32 +341,7 @@ function FloatingToolbar({ ref: menuRef, ...props }: Props) {
 
 type WrapperProps = {
   active?: boolean;
-  arrow?: boolean;
-  $offset: number;
 };
-
-const arrow = (props: WrapperProps) =>
-  props.arrow
-    ? css`
-        &::after {
-          content: "";
-          display: block;
-          width: 24px;
-          height: 24px;
-          transform: translateX(-50%) rotate(45deg);
-          background: ${s("menuBackground")};
-          border-radius: 3px;
-          z-index: 0;
-          position: absolute;
-          bottom: -2px;
-          left: calc(50% - ${props.$offset || 0}px);
-          pointer-events: none;
-
-          // clip to show only the bottom right corner
-          clip-path: polygon(100% 50%, 100% 100%, 50% 100%);
-        }
-      `
-    : "";
 
 const MobileWrapper = styled.div`
   position: fixed;
@@ -414,10 +385,7 @@ const MobileBackground = styled.div`
 
 const Background = styled.div<{ align: Props["align"] }>`
   position: relative;
-  background-color: ${s("menuBackground")};
-  box-shadow: ${s("menuShadow")};
-  border-radius: 4px;
-  height: 36px;
+  ${toolbarBackground}
 
   ${(props) =>
     props.align === "start" &&
@@ -459,8 +427,6 @@ const Wrapper = styled.div<WrapperProps>`
   box-sizing: border-box;
   pointer-events: none;
   white-space: nowrap;
-
-  ${arrow}
 
   * {
     box-sizing: border-box;

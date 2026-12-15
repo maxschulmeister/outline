@@ -153,11 +153,36 @@ export default class SelectionToolbarExtension extends Extension {
         priority: 0,
         matches: () => true,
         getItems: (ctx) => [
+          ...this.pluginMenus(ctx),
           ...getFormattingMenuItems(ctx),
           ...this.pluginMenuItems(ctx),
         ],
       },
     ];
+  }
+
+  /**
+   * Returns the menus that plugins register on selected text, for the start
+   * of the toolbar of an editable document.
+   *
+   * @param ctx - the current selection context.
+   * @returns the plugin menus, followed by a separator.
+   */
+  private pluginMenus(ctx: SelectionContext): MenuItem[] {
+    if (ctx.readOnly || ctx.isEmpty || ctx.isInCodeBlock) {
+      return [];
+    }
+    const menus: MenuItem[] = PluginManager.getHooks(Hook.SelectionAction)
+      .filter(({ value }) => value.menu)
+      .map(({ value }) => ({
+        group: MenuItemGroup.inline,
+        label: value.label?.(),
+        // The label names the menu, a tooltip would repeat it.
+        tooltip: value.label?.() ?? value.tooltip(),
+        icon: <value.icon />,
+        children: () => value.menu?.(this.editor) ?? [],
+      }));
+    return menus.length ? [...menus, { name: "separator" }] : [];
   }
 
   /**
@@ -167,7 +192,10 @@ export default class SelectionToolbarExtension extends Extension {
    * @returns the plugin menu items, preceded by a separator.
    */
   private pluginMenuItems(ctx: SelectionContext): MenuItem[] {
-    const actions = PluginManager.getHooks(Hook.SelectionAction);
+    // In an editable document, actions with a menu are in their menu.
+    const actions = PluginManager.getHooks(Hook.SelectionAction).filter(
+      ({ value }) => ctx.readOnly || !value.menu
+    );
     if (ctx.isEmpty || ctx.isInCodeBlock || !actions.length) {
       return [];
     }

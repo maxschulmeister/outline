@@ -1,4 +1,4 @@
-import { CopyIcon, EditIcon, ExpandedIcon, TextWrapIcon } from "outline-icons";
+import { CopyIcon, EditIcon, TextWrapIcon } from "outline-icons";
 import type { Node as ProseMirrorNode } from "prosemirror-model";
 import { NodeSelection } from "prosemirror-state";
 import {
@@ -101,7 +101,6 @@ export default function codeMenuItems(
     {
       name: "code_block",
       label: getLabelForLanguage(node.attrs.language ?? "none"),
-      icon: <ExpandedIcon />,
       children: getLanguageMenuItems(),
       visible: !readOnly,
     },

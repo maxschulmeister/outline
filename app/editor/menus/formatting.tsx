@@ -10,7 +10,6 @@ import {
   BulletedListIcon,
   TodoListIcon,
   InputIcon,
-  HighlightIcon,
   CommentIcon,
   ItalicIcon,
   OutdentIcon,
@@ -21,8 +20,9 @@ import {
   TableSplitCellsIcon,
   PaletteIcon,
   CollapseIcon,
+  MoreIcon,
 } from "outline-icons";
-import { v4 as uuidv4 } from "uuid";
+import type * as React from "react";
 import { colorLabel } from "./colorLabel";
 
 import { getMarksBetween } from "@shared/editor/queries/getMarksBetween";
@@ -39,6 +39,9 @@ import { metaDisplay } from "@shared/utils/keyboard";
 import { t } from "i18next";
 import CircleIcon from "~/components/Icons/CircleIcon";
 import TextColorIcon from "~/components/Icons/TextColorIcon";
+import { TextIcon } from "~/components/Icons/TextIcon";
+import { UnderlineIcon } from "~/components/Icons/UnderlineIcon";
+import { ColorPicker, TextColorSwatch } from "../components/ColorPicker";
 import {
   getColorSetForSelectedCells,
   hasCellSelectionBackground,
@@ -56,6 +59,7 @@ import {
   type ThemedPresetColor,
 } from "@shared/utils/color";
 import type { Mark, MarkType } from "prosemirror-model";
+import type { EditorState } from "prosemirror-state";
 import { DottedCircleIcon } from "~/components/Icons/DottedCircleIcon";
 
 /**
@@ -70,7 +74,6 @@ export default function formattingMenuItems(ctx: SelectionContext): MenuItem[] {
     state,
     isTemplate,
     isMobile,
-    isTouch,
     isEmpty,
     isInCode,
     isInCodeBlock,
@@ -100,51 +103,84 @@ export default function formattingMenuItems(ctx: SelectionContext): MenuItem[] {
   const selectedCellsColorSet = getColorSetForSelectedCells(state.selection);
   const canFormat = !isInCodeBlock;
 
+  const blockTypes = getBlockTypes(ctx);
+  const currentBlockType =
+    blockTypes.find((type) => type.wraps && type.active(state)) ??
+    blockTypes.find((type) => !type.wraps && type.active(state));
+  const isInBulletOrOrderedList = isInList(state, {
+    types: ["ordered_list", "bullet_list"],
+  });
+  const isInCheckboxList = isInList(state, { types: ["checkbox_list"] });
+  const colorSwatch = textColor?.attrs.color
+    ? presetSwatch(TextColor.presetColors, textColor.attrs.color)
+    : highlight
+      ? presetSwatch(
+          Highlight.presetColors,
+          highlight.attrs.color || Highlight.defaultColor.value
+        )
+      : undefined;
+
+  const moreItems: MenuItem[] = [
+    {
+      name: "placeholder",
+      label: t("Placeholder"),
+      icon: <InputIcon />,
+      active: isMarkActive(schema.marks.placeholder),
+      visible: isTemplate,
+    },
+    {
+      name: "outdentList",
+      label: t("Outdent"),
+      icon: <OutdentIcon />,
+      visible: isInBulletOrOrderedList,
+    },
+    {
+      name: "indentList",
+      label: t("Indent"),
+      icon: <IndentIcon />,
+      visible: isInBulletOrOrderedList,
+    },
+    {
+      name: "outdentCheckboxList",
+      label: t("Outdent"),
+      icon: <OutdentIcon />,
+      visible: isInCheckboxList,
+    },
+    {
+      name: "indentCheckboxList",
+      label: t("Indent"),
+      icon: <IndentIcon />,
+      visible: isInCheckboxList,
+    },
+  ];
+
   // The block controls come first, so they are the ones on screen with a bare
   // cursor and the bar scrolls right to the text controls for a selection.
   return [
     {
-      name: "heading",
       group: MenuItemGroup.block,
-      tooltip: t("Heading"),
-      shortcut: `⇧+Ctrl+1`,
-      icon: <Heading1Icon />,
-      active: isNodeActive(schema.nodes.heading, { level: 1 }),
-      attrs: { level: 1 },
+      tooltip: t("Turn into"),
+      label: currentBlockType?.label ?? t("Text"),
       visible: canFormat,
-    },
-    {
-      name: "heading",
-      group: MenuItemGroup.block,
-      tooltip: t("Subheading"),
-      shortcut: `⇧+Ctrl+2`,
-      icon: <Heading2Icon />,
-      active: isNodeActive(schema.nodes.heading, { level: 2 }),
-      attrs: { level: 2 },
-      visible: canFormat,
-    },
-    {
-      name: "heading",
-      group: MenuItemGroup.block,
-      tooltip: t("Subheading"),
-      shortcut: `⇧+Ctrl+3`,
-      icon: <Heading3Icon />,
-      active: isNodeActive(schema.nodes.heading, { level: 3 }),
-      attrs: { level: 3 },
-      visible: canFormat,
-    },
-    {
-      name: "blockquote",
-      group: MenuItemGroup.block,
-      tooltip: t("Quote"),
-      shortcut: `${metaDisplay}+]`,
-      icon: <BlockQuoteIcon />,
-      active: isNodeActive(schema.nodes.blockquote),
-      attrs: { level: 2 },
-      visible: !isInCodeBlock && !isTableCell,
-    },
-    {
-      name: "separator",
+      children: () => [
+        {
+          label: t("Text"),
+          icon: <TextIcon />,
+          // Text undoes the current type.
+          name: currentBlockType?.name,
+          attrs: currentBlockType?.attrs,
+          active: () => !currentBlockType,
+        },
+        ...blockTypes.map((type) => ({
+          label: type.label,
+          icon: type.icon,
+          // Choosing the current type again keeps it.
+          name: type === currentBlockType ? undefined : type.name,
+          attrs: type.attrs,
+          active: type.active,
+          visible: type.visible,
+        })),
+      ],
     },
     {
       name: "mergeCells",
@@ -161,98 +197,8 @@ export default function formattingMenuItems(ctx: SelectionContext): MenuItem[] {
       visible: isMergedCellSelection(state),
     },
     {
-      name: "container_toggle",
-      group: MenuItemGroup.block,
-      icon: <CollapseIcon />,
-      tooltip: t("Toggle block"),
-      active: isNodeActive(schema.nodes.container_toggle),
-      attrs: { id: uuidv4() },
+      name: "separator",
       visible: canFormat,
-    },
-    {
-      name: "separator",
-    },
-    {
-      name: "checkbox_list",
-      group: MenuItemGroup.block,
-      tooltip: t("Todo list"),
-      shortcut: `⇧+Ctrl+7`,
-      icon: <TodoListIcon />,
-      keywords: "checklist checkbox task",
-      active: isListActive(schema.nodes.checkbox_list),
-      visible: !isInCodeBlock && !isTableCell,
-    },
-    {
-      name: "bullet_list",
-      group: MenuItemGroup.block,
-      tooltip: t("Bulleted list"),
-      shortcut: `⇧+Ctrl+8`,
-      icon: <BulletedListIcon />,
-      active: isListActive(schema.nodes.bullet_list),
-      visible: !isInCodeBlock && !isTableCell,
-    },
-    {
-      name: "ordered_list",
-      group: MenuItemGroup.block,
-      tooltip: t("Ordered list"),
-      shortcut: `⇧+Ctrl+9`,
-      icon: <OrderedListIcon />,
-      active: isListActive(schema.nodes.ordered_list),
-      visible: !isInCodeBlock && !isTableCell,
-    },
-    {
-      name: "outdentList",
-      group: MenuItemGroup.block,
-      tooltip: t("Outdent"),
-      shortcut: `⇧+Tab`,
-      icon: <OutdentIcon />,
-      visible:
-        (isTouch || isMobile) &&
-        isInList(state, { types: ["ordered_list", "bullet_list"] }),
-    },
-    {
-      name: "indentList",
-      group: MenuItemGroup.block,
-      tooltip: t("Indent"),
-      shortcut: `Tab`,
-      icon: <IndentIcon />,
-      visible:
-        (isTouch || isMobile) &&
-        isInList(state, { types: ["ordered_list", "bullet_list"] }),
-    },
-    {
-      name: "outdentCheckboxList",
-      group: MenuItemGroup.block,
-      tooltip: t("Outdent"),
-      shortcut: `⇧+Tab`,
-      icon: <OutdentIcon />,
-      visible:
-        (isTouch || isMobile) && isInList(state, { types: ["checkbox_list"] }),
-    },
-    {
-      name: "indentCheckboxList",
-      group: MenuItemGroup.block,
-      tooltip: t("Indent"),
-      shortcut: `Tab`,
-      icon: <IndentIcon />,
-      visible:
-        (isTouch || isMobile) && isInList(state, { types: ["checkbox_list"] }),
-    },
-    {
-      name: "separator",
-      visible: !isInCodeBlock,
-    },
-    {
-      name: "placeholder",
-      group: MenuItemGroup.inline,
-      tooltip: t("Placeholder"),
-      icon: <InputIcon />,
-      active: isMarkActive(schema.marks.placeholder),
-      visible: isTemplate,
-    },
-    {
-      name: "separator",
-      visible: isTemplate,
     },
     {
       name: "strong",
@@ -273,6 +219,15 @@ export default function formattingMenuItems(ctx: SelectionContext): MenuItem[] {
       visible: canFormat,
     },
     {
+      name: "underline",
+      group: MenuItemGroup.inline,
+      tooltip: t("Underline"),
+      shortcut: `${metaDisplay}+U`,
+      icon: <UnderlineIcon />,
+      active: isMarkActive(schema.marks.underline),
+      visible: canFormat,
+    },
+    {
       name: "strikethrough",
       group: MenuItemGroup.inline,
       tooltip: t("Strikethrough"),
@@ -282,17 +237,87 @@ export default function formattingMenuItems(ctx: SelectionContext): MenuItem[] {
       visible: canFormat,
     },
     {
+      name: "code_inline",
+      group: MenuItemGroup.inline,
+      tooltip: t("Code"),
+      shortcut: `${metaDisplay}+E`,
+      icon: <CodeIcon />,
+      active: isMarkActive(schema.marks.code_inline),
+      visible: canFormat,
+    },
+    {
+      name: "separator",
+      visible: !isInCodeBlock,
+    },
+    {
+      name: "addLink",
+      group: MenuItemGroup.inline,
+      tooltip: t("Create link"),
+      shortcut: `${metaDisplay}+K`,
+      icon: <LinkIcon />,
+      attrs: { href: "" },
+      active: isMarkActive(schema.marks.link, undefined, { exact: true }),
+      // A link cannot be made without text to attach it to.
+      visible: canFormat && !isEmpty,
+    },
+    {
+      group: MenuItemGroup.inline,
+      tooltip: t("Color"),
+      icon: <TextColorIcon color={colorSwatch} />,
+      visible:
+        !isInCode &&
+        !isTableCell &&
+        !!(schema.marks.text_color || schema.marks.highlight),
+      popover: (onClose) => (
+        <ColorPicker
+          onSelect={onClose}
+          sections={[
+            ...(schema.marks.text_color
+              ? [
+                  {
+                    title: t("Text color"),
+                    items: colorMenuItems({
+                      name: "text_color",
+                      type: schema.marks.text_color,
+                      mark: textColor,
+                      presets: TextColor.presetColors,
+                      swatch: (color) => <TextColorSwatch color={color} />,
+                    }),
+                  },
+                ]
+              : []),
+            ...(schema.marks.highlight
+              ? [
+                  {
+                    title: t("Highlight"),
+                    items: colorMenuItems({
+                      name: "highlight",
+                      type: schema.marks.highlight,
+                      mark: highlight,
+                      presets: Highlight.presetColors,
+                      swatch: (color) => (
+                        <CircleIcon retainColor color={color} />
+                      ),
+                    }),
+                  },
+                ]
+              : []),
+          ]}
+        />
+      ),
+    },
+    {
       group: MenuItemGroup.inline,
       tooltip: t("Background color"),
       icon:
-        getColorSetForSelectedCells(state.selection).size > 1 ? (
+        selectedCellsColorSet.size > 1 ? (
           <CircleIcon color="rainbow" />
-        ) : getColorSetForSelectedCells(state.selection).size === 1 ? (
+        ) : selectedCellsColorSet.size === 1 ? (
           <CircleIcon
             retainColor
             color={presetSwatch(
               TableCell.presetColors,
-              getColorSetForSelectedCells(state.selection).values().next().value
+              selectedCellsColorSet.values().next().value
             )}
           />
         ) : (
@@ -338,77 +363,6 @@ export default function formattingMenuItems(ctx: SelectionContext): MenuItem[] {
       ],
     },
     {
-      group: MenuItemGroup.inline,
-      tooltip: t("Text color"),
-      icon: (
-        <TextColorIcon
-          color={
-            textColor?.attrs.color
-              ? presetSwatch(TextColor.presetColors, textColor.attrs.color)
-              : undefined
-          }
-        />
-      ),
-      active: () => !!textColor,
-      visible: !isInCode && !isTableCell,
-      children: (): MenuItem[] =>
-        colorMenuItems({
-          name: "text_color",
-          type: schema.marks.text_color,
-          mark: textColor,
-          presets: TextColor.presetColors,
-        }),
-    },
-    {
-      group: MenuItemGroup.inline,
-      tooltip: t("Highlight"),
-      shortcut: `${metaDisplay}+⇧+H`,
-      icon: highlight ? (
-        <CircleIcon
-          retainColor
-          color={presetSwatch(
-            Highlight.presetColors,
-            highlight.attrs.color || Highlight.defaultColor.value
-          )}
-        />
-      ) : (
-        <HighlightIcon />
-      ),
-      active: () => !!highlight,
-      visible: !isInCode && !isTableCell,
-      children: (): MenuItem[] =>
-        colorMenuItems({
-          name: "highlight",
-          type: schema.marks.highlight,
-          mark: highlight,
-          presets: Highlight.presetColors,
-        }),
-    },
-    {
-      name: "code_inline",
-      group: MenuItemGroup.inline,
-      tooltip: t("Code"),
-      shortcut: `${metaDisplay}+E`,
-      icon: <CodeIcon />,
-      active: isMarkActive(schema.marks.code_inline),
-      visible: canFormat,
-    },
-    {
-      name: "separator",
-      visible: !isInCodeBlock,
-    },
-    {
-      name: "addLink",
-      group: MenuItemGroup.inline,
-      tooltip: t("Create link"),
-      shortcut: `${metaDisplay}+K`,
-      icon: <LinkIcon />,
-      attrs: { href: "" },
-      active: isMarkActive(schema.marks.link, undefined, { exact: true }),
-      // A link cannot be made without text to attach it to.
-      visible: canFormat && !isEmpty,
-    },
-    {
       name: "comment",
       group: MenuItemGroup.inline,
       tooltip: t("Comment"),
@@ -434,6 +388,95 @@ export default function formattingMenuItems(ctx: SelectionContext): MenuItem[] {
       // Copy acts on the selected text, so it has nothing to do without one.
       visible: isInCode && !isInCodeBlock && (!isMobile || !isEmpty),
     },
+    {
+      name: "separator",
+    },
+    {
+      group: MenuItemGroup.block,
+      tooltip: t("More options"),
+      icon: <MoreIcon />,
+      visible: moreItems.some((item) => item.visible),
+      children: moreItems,
+    },
+  ];
+}
+
+interface BlockType {
+  /** The name of the command that turns a block into this type. */
+  name: string;
+  label: string;
+  icon: React.ReactNode;
+  attrs?: Record<string, string | number>;
+  active: (state: EditorState) => boolean;
+  /** Whether the type contains other blocks, such as a list or a quote. */
+  wraps?: boolean;
+  visible?: boolean;
+}
+
+/**
+ * Returns the block types that a selection can be turned into.
+ *
+ * @param ctx - the current selection context.
+ * @returns the block types.
+ */
+function getBlockTypes({ schema, isTableCell }: SelectionContext): BlockType[] {
+  const heading = (level: number, label: string, icon: React.ReactNode) => ({
+    name: "heading",
+    label,
+    icon,
+    attrs: { level },
+    active: isNodeActive(schema.nodes.heading, { level }),
+  });
+
+  return [
+    heading(1, t("Big heading"), <Heading1Icon />),
+    heading(2, t("Medium heading"), <Heading2Icon />),
+    heading(3, t("Small heading"), <Heading3Icon />),
+    {
+      name: "bullet_list",
+      label: t("Bulleted list"),
+      icon: <BulletedListIcon />,
+      active: isListActive(schema.nodes.bullet_list),
+      wraps: true,
+      visible: !isTableCell,
+    },
+    {
+      name: "ordered_list",
+      label: t("Ordered list"),
+      icon: <OrderedListIcon />,
+      active: isListActive(schema.nodes.ordered_list),
+      wraps: true,
+      visible: !isTableCell,
+    },
+    {
+      name: "checkbox_list",
+      label: t("Todo list"),
+      icon: <TodoListIcon />,
+      active: isListActive(schema.nodes.checkbox_list),
+      wraps: true,
+      visible: !isTableCell,
+    },
+    {
+      name: "blockquote",
+      label: t("Quote"),
+      icon: <BlockQuoteIcon />,
+      active: isNodeActive(schema.nodes.blockquote),
+      wraps: true,
+      visible: !isTableCell,
+    },
+    {
+      name: "container_toggle",
+      label: t("Toggle block"),
+      icon: <CollapseIcon />,
+      active: isNodeActive(schema.nodes.container_toggle),
+      wraps: true,
+    },
+    {
+      name: "code_block",
+      label: t("Code block"),
+      icon: <CodeIcon />,
+      active: isNodeActive(schema.nodes.code_block),
+    },
   ];
 }
 
@@ -446,6 +489,8 @@ interface ColorMenuOptions {
   mark: Mark | undefined;
   /** The preset colors to offer. */
   presets: ThemedPresetColor[];
+  /** Renders the swatch of a color. */
+  swatch: (color: string) => React.ReactNode;
 }
 
 /**
@@ -459,6 +504,7 @@ function colorMenuItems({
   type,
   mark,
   presets,
+  swatch,
 }: ColorMenuOptions): MenuItem[] {
   const current: string | undefined = mark?.attrs.color ?? undefined;
   // Custom colors can no longer be picked, but existing ones are still shown.
@@ -486,7 +532,7 @@ function colorMenuItems({
       return {
         name,
         label: colorLabel(preset.value),
-        icon: <CircleIcon retainColor color={preset.swatch} />,
+        icon: swatch(preset.swatch),
         active: isMarkActive(type, { color }),
         attrs: { color },
       };
@@ -496,7 +542,7 @@ function colorMenuItems({
           {
             name,
             label: current,
-            icon: <CircleIcon retainColor color={current} />,
+            icon: swatch(current),
             active: () => true,
             attrs: { color: current },
           },

@@ -8,6 +8,7 @@ import type {
   MentionType,
   PlanFeature,
 } from "@shared/types";
+import type { MenuItem } from "@shared/editor/types";
 import type { Editor } from "~/editor";
 import type Document from "~/models/Document";
 import type Integration from "~/models/Integration";
@@ -52,6 +53,10 @@ export type PluginValueMap = {
     shortcut?: string;
     /** Runs the action for the editor that holds the selection. */
     onSelect: (editor: Editor) => void;
+    /** The label of a menu that replaces the button in an editable document. */
+    label?: () => string;
+    /** Returns the actions of that menu, which come first in the toolbar. */
+    menu?: (editor: Editor) => MenuItem[];
   };
   [Hook.Settings]: {
     /** The group in settings sidebar this plugin belongs to. */

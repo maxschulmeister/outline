@@ -5,11 +5,12 @@ import styled from "styled-components";
 import { isCode } from "@shared/editor/lib/isCode";
 import { findParentNode } from "@shared/editor/queries/findParentNode";
 import type { MenuItem } from "@shared/editor/types";
-import { depths, s } from "@shared/styles";
+import { depths } from "@shared/styles";
 import { HEADER_HEIGHT } from "~/components/Header";
 import { Portal } from "~/components/Portal";
 import useWindowSize from "~/hooks/useWindowSize";
 import { useEditor } from "./EditorContext";
+import { toolbarBackground, toolbarHeight } from "./FloatingToolbar";
 import ToolbarMenu from "./ToolbarMenu";
 
 type Props = {
@@ -35,7 +36,7 @@ type TrackRect = {
 };
 
 // Height of the toolbar, used to offset it above the block.
-const menuHeight = 36;
+const menuHeight = toolbarHeight;
 
 // Gap between the toolbar and the block / document header.
 const margin = 8;
@@ -198,10 +199,7 @@ const Sticky = styled.div`
 `;
 
 const Background = styled.div`
-  background-color: ${s("menuBackground")};
-  box-shadow: ${s("menuShadow")};
-  border-radius: 4px;
-  height: 36px;
+  ${toolbarBackground}
 `;
 
 export default StickyBlockToolbar;
