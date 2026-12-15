@@ -25,6 +25,7 @@ import presentEnv from "@server/presenters/env";
 import { CacheHelper } from "@server/utils/CacheHelper";
 import { getTeamFromContext } from "@server/utils/passport";
 import prefetchTags from "@server/utils/prefetchTags";
+import manifestStylesheets from "@server/utils/manifestStylesheets";
 import readManifestFile from "@server/utils/readManifestFile";
 import { RedisPrefixHelper } from "@server/utils/RedisPrefixHelper";
 import { isInvalidAppPath } from "@server/utils/url";
@@ -194,10 +195,18 @@ export const renderApp = async (
     </script>
   `;
 
+  // fihub: the entry's stylesheets come before its script, which waits for them.
+  const manifest = env.isProduction ? readManifestFile() : {};
+  const stylesheetTags = manifestStylesheets(manifest, entry)
+    .map(
+      (file) =>
+        `<link rel="stylesheet" href="${env.CDN_URL || ""}/static/${file}" />`
+    )
+    .join("");
   const scriptTags = env.isProduction
-    ? `<script type="module" nonce="${ctx.state.cspNonce}" src="${
+    ? `${stylesheetTags}<script type="module" nonce="${ctx.state.cspNonce}" src="${
         env.CDN_URL || ""
-      }/static/${readManifestFile()[entry]["file"]}"></script>`
+      }/static/${manifest[entry]["file"]}"></script>`
     : `<script type="module" nonce="${ctx.state.cspNonce}">
         import RefreshRuntime from "${viteHost}/static/@react-refresh"
         RefreshRuntime.injectIntoGlobalHook(window)
