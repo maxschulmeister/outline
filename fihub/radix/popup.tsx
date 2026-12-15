@@ -213,27 +213,6 @@ export function asChildProps(
 }
 
 /**
- * Keeps a trigger's click from following a surrounding link, such as a sidebar
- * row. A modal Radix menu blocks pointer events once it opens, so the click
- * never reaches the link. UI SDK popups do not, and the browser would follow
- * it. A UI SDK part skips a click that is already prevented, so this prevents
- * it after the part's own handler. Pass it as `extend` to `triggerProps`.
- *
- * @param props the trigger's props.
- * @returns the props to add to the trigger.
- */
-export function stayOutsideLinks({ onClick }: Record<string, unknown>) {
-  return {
-    onClick: (event: React.MouseEvent) => {
-      if (typeof onClick === "function") {
-        onClick(event);
-      }
-      event.preventDefault();
-    },
-  };
-}
-
-/**
  * Turns Radix `asChild` children into props for a UI SDK trigger that also
  * carries the Radix `data-state` attribute while its popup is open. Upstream
  * styles keep row actions visible with it, and sidebar links and breadcrumbs
@@ -242,30 +221,47 @@ export function stayOutsideLinks({ onClick }: Record<string, unknown>) {
  * @param tag the element the trigger renders without `asChild`.
  * @param asChild whether the trigger renders its child.
  * @param children the trigger's children.
- * @param extend returns props to add to the element, given the trigger's own.
+ * @param options.stayOutsideLinks keep the trigger's click from following a
+ * surrounding link.
  * @returns props for the UI SDK trigger part.
  */
 export function triggerProps(
   tag: string,
   asChild: boolean | undefined,
   children: React.ReactNode,
-  extend?: (props: Record<string, unknown>) => Record<string, unknown>
+  options: { stayOutsideLinks?: boolean } = {}
 ) {
   const { render, children: content } = asChildProps(asChild, children);
 
   return {
     children: content,
-    render: (props: Record<string, unknown>, state: { open: boolean }) =>
-      renderElement(
+    render: (props: Record<string, unknown>, state: { open: boolean }) => {
+      const { onClick } = props;
+
+      return renderElement(
         tag,
         {
           ...props,
-          ...extend?.(props),
+          ...(options.stayOutsideLinks && {
+            onClick: (event: React.MouseEvent) => {
+              if (typeof onClick === "function") {
+                onClick(event);
+              }
+
+              // A modal Radix menu blocks pointer events once it opens, so
+              // the click never reaches a surrounding link, such as a sidebar
+              // row. UI SDK popups do not, and the browser would follow it. A
+              // UI SDK part skips a click that is already prevented, so this
+              // prevents it after the part's own handler.
+              event.preventDefault();
+            },
+          }),
           "data-state": state.open ? "open" : "closed",
         },
         render,
         state
-      ),
+      );
+    },
   };
 }
 

@@ -6,7 +6,6 @@ import {
   type DismissHandlers,
   focusProps,
   preventsDismiss,
-  stayOutsideLinks,
   triggerProps,
   useOpenState,
 } from "./popup";
@@ -105,7 +104,7 @@ const Trigger = React.forwardRef<
   <DrawerPrimitive.DrawerTrigger
     ref={ref}
     {...props}
-    {...triggerProps("button", asChild, children, stayOutsideLinks)}
+    {...triggerProps("button", asChild, children, { stayOutsideLinks: true })}
   />
 ));
 Trigger.displayName = "DrawerTrigger";

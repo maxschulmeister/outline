@@ -7,11 +7,9 @@ import {
   focusProps,
   preventsDismiss,
   radixVariables,
-  stayOutsideLinks,
   triggerProps,
   useOpenState,
 } from "./popup";
-import { composeRefs, mergeProps } from "./slot";
 
 // The Radix dropdown and context menu APIs on the UI SDK menu, used by
 // dropdown-menu.tsx and context-menu.tsx. Content renders in the browser's top
@@ -33,26 +31,6 @@ const useRootContext = () => {
   }
   return context;
 };
-
-type Element = React.ReactElement<
-  Record<string, unknown> & { ref?: React.Ref<unknown> }
->;
-
-/**
- * Renders a child with the part's props and a Radix `data-state` attribute,
- * for parts whose upstream styles select on it.
- *
- * @param child the element passed with `asChild`.
- * @returns a UI SDK render function.
- */
-const renderWithState =
-  (child: Element) =>
-  (props: Record<string, unknown>, state: { open?: boolean }) =>
-    React.cloneElement(child, {
-      ...mergeProps(props, child.props),
-      ref: composeRefs(props.ref as React.Ref<unknown>, child.props.ref),
-      "data-state": state.open ? "open" : "closed",
-    });
 
 interface RootProps {
   open?: boolean;
@@ -108,7 +86,7 @@ const Trigger = React.forwardRef<HTMLButtonElement, TriggerProps>(
     <MenuPrimitive.MenuTrigger
       ref={ref}
       {...props}
-      {...triggerProps("button", asChild, children, stayOutsideLinks)}
+      {...triggerProps("button", asChild, children, { stayOutsideLinks: true })}
     />
   )
 );
@@ -303,9 +281,7 @@ const SubTrigger = React.forwardRef<
   <MenuPrimitive.MenuSubTrigger
     ref={ref}
     {...props}
-    {...(asChild && React.isValidElement(children)
-      ? { render: renderWithState(children as Element) }
-      : { children })}
+    {...triggerProps("div", asChild, children)}
   />
 ));
 SubTrigger.displayName = "MenuSubTrigger";
