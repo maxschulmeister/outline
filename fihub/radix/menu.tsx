@@ -82,7 +82,9 @@ function Root({
       <MenuPrimitive.Menu
         container={portalContainer()}
         open={isOpen}
-        modal={modal ? "pointer" : false}
+        // A modal Radix menu locks page scrolling, traps focus and blocks
+        // the rest of the page, as `true` does here.
+        modal={modal}
         onOpenChange={(next, details) => {
           if (!next && preventsDismiss(handlersRef.current, details)) {
             details.cancel();

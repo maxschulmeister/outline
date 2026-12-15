@@ -1,12 +1,6 @@
 import { userEvent } from "vitest/browser";
 import * as Dialog from "./dialog";
-import { render } from "./browser-utils";
-
-/** Whether a modal has locked the page's scrolling. */
-const isLocked = () =>
-  [document.documentElement, document.body].some(
-    (el) => el.style.overflow === "hidden"
-  );
+import { isScrollLocked, render } from "./browser-utils";
 
 describe("Dialog", () => {
   afterEach(() => {
@@ -41,11 +35,11 @@ describe("Dialog", () => {
     // Keyboard, so that the click does not scroll the trigger into view.
     trigger.focus({ preventScroll: true });
     await userEvent.keyboard("{Enter}");
-    await vi.waitFor(() => expect(isLocked()).toBe(true));
+    await vi.waitFor(() => expect(isScrollLocked()).toBe(true));
     expect(scrollY).toBe(1500);
 
     await userEvent.keyboard("{Escape}");
-    await vi.waitFor(() => expect(isLocked()).toBe(false));
+    await vi.waitFor(() => expect(isScrollLocked()).toBe(false));
     expect(scrollY).toBe(1500);
     unmount();
   });
