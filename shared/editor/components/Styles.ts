@@ -1183,25 +1183,33 @@ th .image .${EditorStyleHelper.imageWrapper} img {
   display: none !important;
 }
 
+// Rewrites and suggestions look the same: the text they remove is dimmed, and
+// the text they add follows it, tinted in the accent color.
 .${EditorStyleHelper.rewriteRemoved},
-.${EditorStyleHelper.rewriteRemoved} * {
+.${EditorStyleHelper.rewriteRemoved} *,
+.${EditorStyleHelper.suggestionDeletion},
+.${EditorStyleHelper.suggestionDeletion} * {
   color: ${props.theme.textTertiary};
 }
 
-// A rewrite and the passage that waits for it are tinted in the accent color,
-// as they are not in the document yet.
+// A rewrite, the passage that waits for it and suggested text are tinted in
+// the accent color, as they are not in the document yet.
 .${EditorStyleHelper.rewrite},
-.${EditorStyleHelper.rewriteOriginal} {
+.${EditorStyleHelper.rewriteOriginal},
+.${EditorStyleHelper.suggestionInsertion} {
   background: ${transparentize(0.9, props.theme.accent)};
   border-radius: 4px;
 }
 
 .${EditorStyleHelper.rewrite},
-.${EditorStyleHelper.rewrite} * {
+.${EditorStyleHelper.rewrite} *,
+.${EditorStyleHelper.suggestionInsertion},
+.${EditorStyleHelper.suggestionInsertion} * {
   color: ${props.theme.accent};
 }
 
-span.${EditorStyleHelper.rewrite} {
+span.${EditorStyleHelper.rewrite},
+.${EditorStyleHelper.suggestionDeletion} + .${EditorStyleHelper.suggestionInsertion} {
   margin-inline-start: 4px;
 }
 

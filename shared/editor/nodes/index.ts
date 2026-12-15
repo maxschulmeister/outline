@@ -15,6 +15,7 @@ import Italic from "../marks/Italic";
 import Link from "../marks/Link";
 import TemplatePlaceholder from "../marks/Placeholder";
 import Strikethrough from "../marks/Strikethrough";
+import { SuggestionDeletion, SuggestionInsertion } from "../marks/Suggestion";
 import TextColor from "../marks/TextColor";
 import Underline from "../marks/Underline";
 import Attachment from "./Attachment";
@@ -136,10 +137,12 @@ export const richExtensions: Nodes = [
 ];
 
 /**
- * Add commenting and mentions to a set of nodes
+ * Add commenting, suggestions and mentions to a set of nodes
  */
 export const withComments = (nodes: Nodes) => [
   Mention,
   Comment,
+  SuggestionInsertion,
+  SuggestionDeletion,
   ...nodes.filter((node) => node !== Mention),
 ];

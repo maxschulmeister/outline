@@ -250,7 +250,7 @@ export default class CodeFence extends Node<CodeFenceOptions> {
         },
       },
       content: "text*",
-      marks: "comment",
+      marks: "comment suggestion_insertion suggestion_deletion",
       group: "block",
       code: true,
       defining: true,

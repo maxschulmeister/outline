@@ -23,6 +23,14 @@ export class EditorStyleHelper {
   /** A passage that is waiting for its rewrite */
   static readonly rewriteOriginal = "rewrite-original";
 
+  // Suggestions
+
+  /** Text that a pending suggestion adds */
+  static readonly suggestionInsertion = "suggestion-insertion";
+
+  /** Text that a pending suggestion removes */
+  static readonly suggestionDeletion = "suggestion-deletion";
+
   // Images
 
   static readonly imageHandle = "image-handle";
