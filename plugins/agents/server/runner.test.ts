@@ -1,6 +1,7 @@
 // @vitest-isolate true
 import childProcess, { ChildProcess } from "node:child_process";
 import type { AgentInput } from "../shared/types";
+import { ProviderLimitError } from "./errors";
 import { runAgent } from "./runner";
 
 afterEach(() => vi.restoreAllMocks());
@@ -129,4 +130,12 @@ it("passes an allowlisted local environment without server secrets when extensio
       process.env.SECRET_KEY = previousSecret;
     }
   }
+});
+
+it("reports a provider usage limit of the worker", async () => {
+  const { child } = stubWorker();
+  const pending = runAgent(input, new AbortController().signal, vi.fn());
+  child.emit("message", { type: "limit", retryInMinutes: 42 });
+  await expect(pending).rejects.toBeInstanceOf(ProviderLimitError);
+  await expect(pending).rejects.toThrow("Try again in about 42 minutes");
 });

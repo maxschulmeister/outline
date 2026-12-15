@@ -11,6 +11,7 @@ import {
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type { PiAssistantMessage } from "@assistant-ui/react-pi";
 import type { AgentInput, AgentStreamEvent } from "../shared/types";
+import { ProviderLimitError } from "./errors";
 import { runSession } from "./worker";
 
 const input: AgentInput = {
@@ -499,6 +500,22 @@ it("does not return provider failures or their credentials", async () => {
     runSession(input, (event) => events.push(event))
   ).rejects.toThrow("Agent failed");
   expect(JSON.stringify(events)).not.toContain(input.apiKey);
+});
+
+it("names a provider usage limit without the provider's error", async () => {
+  const { faux } = stubProvider();
+  faux.setResponses([
+    fauxAssistantMessage([], {
+      stopReason: "error",
+      errorMessage: `You have hit your ChatGPT usage limit (plus plan). Try again in ~42 min. ${input.apiKey}`,
+    }),
+  ]);
+  const run = runSession(input, () => undefined);
+  await expect(run).rejects.toBeInstanceOf(ProviderLimitError);
+  await expect(run).rejects.toThrow(
+    "You have reached the usage limit of your AI provider. Try again in about 42 minutes, or choose another model."
+  );
+  await expect(run).rejects.not.toThrow(input.apiKey);
 });
 
 it("bounds streamed and returned output", async () => {

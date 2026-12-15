@@ -20,6 +20,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { obj, oneOf, opt, str, unsafe } from "@earendil-works/pi-schema";
 import { selectionsForModel } from "../shared/selectionBadges";
+import { ProviderLimitError } from "./errors";
 import type {
   AgentInput,
   AgentMessage,
@@ -53,7 +54,26 @@ export type WorkerOutputMessage =
       name: string;
       args: unknown;
     }
-  | { type: "result"; result: AgentResult };
+  | { type: "result"; result: AgentResult }
+  | { type: "limit"; retryInMinutes?: number };
+
+/** Provider errors of an exhausted plan, quota or budget, not a passing rate limit. */
+const usageLimitPattern =
+  /usage.?limit|insufficient_quota|quota exceeded|out of budget|billing/i;
+
+/**
+ * Returns the usage limit error of a failed turn, if the provider reported one.
+ *
+ * @param errorMessage the provider's error message.
+ * @returns the error to show, or undefined for other failures.
+ */
+function providerLimitError(errorMessage: string | undefined) {
+  if (!errorMessage || !usageLimitPattern.test(errorMessage)) {
+    return undefined;
+  }
+  const minutes = /try again in ~?(\d+) ?min/i.exec(errorMessage)?.[1];
+  return new ProviderLimitError(minutes ? Number(minutes) : undefined);
+}
 
 /**
  * Prompts an in-memory Pi session with optional embedded Pi extensions.
@@ -342,6 +362,9 @@ export async function runSession(
     });
     updates.flush();
     const last = session.messages.at(-1);
+    if (last?.role === "assistant" && last.stopReason === "error") {
+      throw providerLimitError(last.errorMessage) ?? new Error("Agent failed");
+    }
     if (last?.role !== "assistant" || last.stopReason !== "stop" || exceeded) {
       throw new Error("Agent failed");
     }
@@ -854,8 +877,20 @@ if (require.main === module) {
           process.send?.(output);
         },
 
-        // SDK errors can include credentials. Never forward them to the host.
-        () => process.exit(1)
+        // SDK errors can include credentials. Never forward them to the host,
+        // only the fact that the usage limit is reached.
+        (err) => {
+          // The host ends the worker once it has the message, like a result.
+          if (err instanceof ProviderLimitError && process.send) {
+            const output: WorkerOutputMessage = {
+              type: "limit",
+              retryInMinutes: err.retryInMinutes,
+            };
+            process.send(output);
+            return;
+          }
+          process.exit(1);
+        }
       );
     }
   });

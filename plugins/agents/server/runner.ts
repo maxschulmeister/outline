@@ -5,6 +5,7 @@ import type {
   AgentResult,
   AgentStreamEvent,
 } from "../shared/types";
+import { ProviderLimitError } from "./errors";
 import { buildLocalWorkerEnv } from "./piExtensions";
 import type {
   DocumentEditHandler,
@@ -64,6 +65,10 @@ export async function runAgent(
       child.on("message", (message: WorkerOutputMessage) => {
         if (message.type === "result") {
           resolve(message.result);
+          return;
+        }
+        if (message.type === "limit") {
+          reject(new ProviderLimitError(message.retryInMinutes));
           return;
         }
         if (message.type === "event") {

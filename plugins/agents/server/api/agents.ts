@@ -72,6 +72,7 @@ import {
   removePiExtension,
 } from "../piExtensions";
 import { getPiCatalog } from "../piCatalog";
+import { ProviderLimitError } from "../errors";
 import { runAgent } from "../runner";
 import {
   isOAuthProvider,
@@ -818,7 +819,8 @@ router.post(
             err instanceof ModelChangedError ||
             err instanceof ChatGPTReconnectError ||
             err instanceof ClaudeReconnectError ||
-            err instanceof AntigravityReconnectError
+            err instanceof AntigravityReconnectError ||
+            err instanceof ProviderLimitError
               ? err.message
               : undefined;
           stream.end(
