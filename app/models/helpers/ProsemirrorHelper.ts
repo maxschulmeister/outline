@@ -1,4 +1,5 @@
 import ExtensionManager from "@shared/editor/lib/ExtensionManager";
+import { SuggestionHelper } from "@shared/editor/lib/SuggestionHelper";
 import { richExtensions, withComments } from "@shared/editor/nodes";
 import type { ProsemirrorData } from "@shared/types";
 import { ProsemirrorHelper as SharedProsemirrorHelper } from "@shared/utils/ProsemirrorHelper";
@@ -115,6 +116,16 @@ export class ProsemirrorHelper {
     );
     return text;
   };
+
+  /**
+   * Returns document data as it is without its pending suggestions, for
+   * views whose editor does not show suggestions.
+   *
+   * @param data The document data.
+   * @returns The data with every suggestion rejected.
+   */
+  static withoutSuggestions = (data: ProsemirrorData): ProsemirrorData =>
+    SuggestionHelper.withoutSuggestions(Node.fromJSON(schema, data)).toJSON();
 
   /**
    * Returns the ProseMirror node for the document data.

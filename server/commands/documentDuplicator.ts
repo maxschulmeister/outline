@@ -1,5 +1,10 @@
 import { randomUUID } from "node:crypto";
+import { Transform } from "prosemirror-transform";
 import { Op } from "sequelize";
+import {
+  SuggestionHelper,
+  SuggestionMarkName,
+} from "@shared/editor/lib/SuggestionHelper";
 import { Collection, Comment, Document } from "@server/models";
 import { DocumentHelper } from "@server/models/helpers/DocumentHelper";
 import type { DocumentReference } from "@server/models/helpers/ProsemirrorHelper";
@@ -246,6 +251,15 @@ async function duplicateRoots(
       originalComments.map((comment) => [comment.id, randomUUID()])
     );
 
+    // Suggestions without a copied thread are left out, so their text stays
+    // as it is without them.
+    const content = new Transform(DocumentHelper.toProsemirror(original));
+    for (const id of SuggestionHelper.ids(content.doc)) {
+      if (!commentIds.has(id)) {
+        SuggestionHelper.reject(content, id);
+      }
+    }
+
     const duplicated = await documentCreator(ctx, {
       id: item.id,
       urlId: item.urlId,
@@ -258,20 +272,22 @@ async function duplicateRoots(
       preferences: original.preferences,
       title: item.title,
       content: ProsemirrorHelper.replaceDocumentReferences(
-        // Comment marks follow their copied comment, the rest are dropped.
-        ProsemirrorHelper.mapMarks(
-          DocumentHelper.toProsemirror(original),
-          (mark) => {
-            if (mark.type !== "comment") {
-              return mark;
-            }
-            const id =
-              typeof mark.attrs?.id === "string"
-                ? commentIds.get(mark.attrs.id)
-                : undefined;
-            return id ? { ...mark, attrs: { ...mark.attrs, id } } : undefined;
+        // Comment and suggestion marks follow their copied thread, the rest
+        // of the comment marks are dropped.
+        ProsemirrorHelper.mapMarks(content.doc, (mark) => {
+          if (
+            mark.type !== "comment" &&
+            mark.type !== SuggestionMarkName.Insertion &&
+            mark.type !== SuggestionMarkName.Deletion
+          ) {
+            return mark;
           }
-        ),
+          const id =
+            typeof mark.attrs?.id === "string"
+              ? commentIds.get(mark.attrs.id)
+              : undefined;
+          return id ? { ...mark, attrs: { ...mark.attrs, id } } : undefined;
+        }),
         references
       ),
       sourceMetadata: {
@@ -293,6 +309,8 @@ async function duplicateRoots(
             comment.data,
             references
           ),
+          kind: comment.kind,
+          agentName: comment.agentName,
           createdById: comment.createdById,
           createdAt: comment.createdAt,
           updatedAt: comment.updatedAt,

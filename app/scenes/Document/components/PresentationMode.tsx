@@ -11,6 +11,7 @@ import { s, depths, hover } from "@shared/styles";
 import { cloneDeep } from "es-toolkit/compat";
 import type { ProsemirrorData } from "@shared/types";
 import { ProsemirrorHelper } from "@shared/utils/ProsemirrorHelper";
+import { ProsemirrorHelper as AppProsemirrorHelper } from "~/models/helpers/ProsemirrorHelper";
 import { colorPalette } from "@shared/constants";
 import Editor from "~/components/Editor";
 import NudeButton from "~/components/NudeButton";
@@ -135,9 +136,10 @@ function PresentationMode({ title, icon, iconColor, data, onClose }: Props) {
 
   const strippedData = React.useMemo(
     () =>
-      ProsemirrorHelper.removeMarks(cloneDeep(data), [
-        "comment",
-      ]) as ProsemirrorData,
+      ProsemirrorHelper.removeMarks(
+        cloneDeep(AppProsemirrorHelper.withoutSuggestions(data)),
+        ["comment"]
+      ) as ProsemirrorData,
     [data]
   );
 

@@ -20,6 +20,31 @@ const render = (data: ProsemirrorData) => {
 };
 
 describe("ProsemirrorHelper", () => {
+  describe("withoutSuggestions", () => {
+    it("returns the document as it is without its pending suggestions", () => {
+      const mark = (type: string) => [{ type, attrs: { id: "suggestion" } }];
+      expect(
+        ProsemirrorHelper.withoutSuggestions(
+          doc([
+            paragraph([
+              { type: "text", text: "One " },
+              {
+                type: "text",
+                text: "two",
+                marks: mark("suggestion_deletion"),
+              },
+              {
+                type: "text",
+                text: "three",
+                marks: mark("suggestion_insertion"),
+              },
+            ]),
+          ])
+        )
+      ).toEqual(doc([paragraph([{ type: "text", text: "One two" }])]));
+    });
+  });
+
   describe("toStaticNode", () => {
     it("should render marks, hard breaks and lists", () => {
       const html = render(

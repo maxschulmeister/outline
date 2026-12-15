@@ -1,8 +1,16 @@
 import { randomUUID } from "node:crypto";
-import { DocumentPermission, MentionType } from "@shared/types";
+import { SuggestionHelper } from "@shared/editor/lib/SuggestionHelper";
+import {
+  CommentKind,
+  DocumentPermission,
+  MentionType,
+  TextEditMode,
+} from "@shared/types";
 import { createContext } from "@server/context";
+import { parser } from "@server/editor";
 import env from "@server/env";
 import { Comment, Document, Event, UserMembership } from "@server/models";
+import { DocumentHelper } from "@server/models/helpers/DocumentHelper";
 import { sequelize } from "@server/storage/database";
 import {
   buildCollection,
@@ -14,6 +22,7 @@ import {
 import { withContext } from "@server/test/support";
 import { generateUrlId } from "@server/utils/url";
 import documentDuplicator from "./documentDuplicator";
+import documentUpdater from "./documentUpdater";
 
 describe("documentDuplicator", () => {
   it("should duplicate existing document", async () => {
@@ -585,6 +594,64 @@ describe("documentDuplicator", () => {
       const threadCopy = copies.find((comment) => !comment.parentCommentId);
       const replyCopy = copies.find((comment) => comment.parentCommentId);
       expect(replyCopy?.parentCommentId).toEqual(threadCopy?.id);
+    });
+
+    describe("with a pending suggestion", () => {
+      const setupSuggestion = async () => {
+        const user = await buildUser();
+        const document = await buildDocument({
+          userId: user.id,
+          teamId: user.teamId,
+          text: "One two",
+        });
+        const original = await withContext(user, (ctx) =>
+          documentUpdater(ctx, {
+            document,
+            text: "three",
+            editMode: TextEditMode.Patch,
+            findText: "two",
+            suggestion: { agentName: "Claude" },
+          })
+        );
+        return { user, original };
+      };
+
+      it("should leave the suggestion out without comments", async () => {
+        const { user, original } = await setupSuggestion();
+
+        const [duplicated] = await withContext(user, (ctx) =>
+          documentDuplicator(ctx, {
+            document: original,
+            collection: original.collection,
+          })
+        );
+
+        expect(DocumentHelper.toProsemirror(duplicated).toJSON()).toEqual(
+          parser.parse("One two").toJSON()
+        );
+      });
+
+      it("should copy the suggestion and its thread with comments=true", async () => {
+        const { user, original } = await setupSuggestion();
+
+        const [duplicated] = await withContext(user, (ctx) =>
+          documentDuplicator(ctx, {
+            document: original,
+            collection: original.collection,
+            comments: true,
+          })
+        );
+
+        const copy = await Comment.findOne({
+          where: { documentId: duplicated.id },
+          rejectOnEmpty: true,
+        });
+        expect(copy.kind).toEqual(CommentKind.Suggestion);
+        expect(copy.agentName).toEqual("Claude");
+        expect(
+          SuggestionHelper.ids(DocumentHelper.toProsemirror(duplicated))
+        ).toEqual([copy.id]);
+      });
     });
   });
 
