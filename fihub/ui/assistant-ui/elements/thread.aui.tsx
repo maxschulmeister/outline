@@ -52,6 +52,9 @@ import { Skeleton } from "@fihub/ui/components/skeleton";
 // errors and a composer. Voice, attachments, suggestions, branches, message
 // editing and feedback are left out. The composer takes its input and the
 // user message its text from `components`, and labels from `labels`.
+// Like coding agents, the viewport follows the bottom while the reply
+// streams, and reasoning stays a collapsed row that expands inline, without
+// a scroll area of its own inside the thread.
 
 export type ThreadGroupPart = MessagePrimitive.GroupedParts.GroupPart;
 
@@ -188,7 +191,6 @@ const ThreadRoot: FC = () => {
       }}
     >
       <ThreadPrimitive.Viewport
-        turnAnchor="top"
         data-slot="aui_thread-viewport"
         className="relative flex flex-1 flex-col overflow-x-auto overflow-y-scroll overscroll-contain scroll-smooth"
       >
@@ -338,7 +340,7 @@ const AssistantMessage: FC = () => {
               case "group-reasoning": {
                 const running = part.status.type === "running";
                 return (
-                  <ReasoningRoot streaming={running}>
+                  <ReasoningRoot variant="ghost">
                     <ReasoningTrigger
                       active={running}
                       duration={reasoningDuration(part.timing)}
