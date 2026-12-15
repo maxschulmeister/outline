@@ -1,6 +1,7 @@
 import { action, makeObservable, observable } from "mobx";
 import {
   DOMSerializer,
+  Fragment,
   Slice,
   type Node as ProsemirrorNode,
 } from "prosemirror-model";
@@ -14,6 +15,7 @@ import type { Mappable } from "prosemirror-transform";
 import { Decoration, DecorationSet } from "prosemirror-view";
 import Extension from "@shared/editor/lib/Extension";
 import normalizePastedMarkdown from "@shared/editor/lib/markdown/normalize";
+import { SuggestionHelper } from "@shared/editor/lib/SuggestionHelper";
 import { EditorStyleHelper } from "@shared/editor/styles/EditorStyleHelper";
 import type { Editor } from "~/editor";
 import { RewriteCard } from "../components/RewriteCard";
@@ -41,26 +43,88 @@ export interface Passage {
   text: string;
 }
 
+/** Reads and shows the rewrite of a passage. */
+export interface RewriteRenderer {
+  /** Parses the rewrite, which is Markdown. */
+  parse: (text: string) => ProsemirrorNode | undefined;
+  /** Renders rewritten content, inline or as blocks. */
+  render: (content: Fragment, inline: boolean) => HTMLElement;
+}
+
 /**
  * Returns the decorations of a passage that is being rewritten: until the
- * rewrite arrives the passage is highlighted, then it is dimmed and the
- * rewrite follows it. The card with the actions follows the last block of
- * the passage.
+ * rewrite arrives the passage is highlighted. A rewrite of part of a paragraph
+ * as a paragraph shows like a suggestion: the words it removes are dimmed and
+ * the words it adds follow them. Other rewrites dim the passage and follow it.
+ * The card with the actions follows the last block of the passage.
  *
  * @param doc the document.
  * @param passage the passage and its rewrite.
- * @param renderRewrite renders the rewrite, inline or as blocks.
+ * @param rewrite parses and renders the rewrite.
  * @param card renders the card, and removes it.
  * @returns the decorations.
  */
 export function passageDecorations(
   doc: ProsemirrorNode,
   passage: Passage,
-  renderRewrite: (inline: boolean) => HTMLElement,
+  rewrite: RewriteRenderer,
   card: { render: () => HTMLElement; destroy?: (element: HTMLElement) => void }
 ): DecorationSet {
   const { from, to, text } = passage;
   const decorations: Decoration[] = [];
+  const parsed = text ? rewrite.parse(text) : undefined;
+  const cardWidget = (pos: number) =>
+    Decoration.widget(pos, card.render, {
+      key: "rewrite-card",
+      side: 1,
+      ignoreSelection: true,
+      stopEvent: () => true,
+      destroy: (node) => {
+        if (node instanceof HTMLElement) {
+          card.destroy?.(node);
+        }
+      },
+    });
+
+  const $from = doc.resolve(from);
+  const $to = doc.resolve(to);
+  const inlineRewrite = parsed && paragraphContent(parsed);
+  if (inlineRewrite && $from.sameParent($to) && $from.parent.isTextblock) {
+    const original = $from.parent.slice(
+      $from.parentOffset,
+      $to.parentOffset
+    ).content;
+    let pos = from;
+    SuggestionHelper.diffInline(original, inlineRewrite).forEach(
+      (run, index) => {
+        const removed = run.before.reduce(
+          (size, node) => size + node.nodeSize,
+          0
+        );
+        if (!run.equal && removed) {
+          decorations.push(
+            Decoration.inline(pos, pos + removed, {
+              class: EditorStyleHelper.rewriteRemoved,
+            })
+          );
+        }
+        pos += removed;
+        if (!run.equal && run.after.length) {
+          const added = Fragment.from(run.after);
+          decorations.push(
+            Decoration.widget(pos, () => rewrite.render(added, true), {
+              key: `rewrite-${index}-${text}`,
+              side: -1,
+              ignoreSelection: true,
+            })
+          );
+        }
+      }
+    );
+    decorations.push(cardWidget($to.after(1)));
+    return DecorationSet.create(doc, decorations);
+  }
+
   let blockEnd = to;
   let rewritePos = to;
   let inline = true;
@@ -97,9 +161,10 @@ export function passageDecorations(
     }
   });
 
-  if (text) {
+  if (parsed) {
+    const content = (inline && paragraphContent(parsed)) || parsed.content;
     decorations.push(
-      Decoration.widget(rewritePos, () => renderRewrite(inline), {
+      Decoration.widget(rewritePos, () => rewrite.render(content, inline), {
         key: `rewrite-${text}`,
         side: -1,
         ignoreSelection: true,
@@ -110,19 +175,7 @@ export function passageDecorations(
       Decoration.inline(from, to, { class: EditorStyleHelper.rewriteOriginal })
     );
   }
-  decorations.push(
-    Decoration.widget(blockEnd, card.render, {
-      key: "rewrite-card",
-      side: 1,
-      ignoreSelection: true,
-      stopEvent: () => true,
-      destroy: (node) => {
-        if (node instanceof HTMLElement) {
-          card.destroy?.(node);
-        }
-      },
-    })
-  );
+  decorations.push(cardWidget(blockEnd));
   return DecorationSet.create(doc, decorations);
 }
 
@@ -268,7 +321,7 @@ export default class RewritePreview extends Extension {
               ? passageDecorations(
                   state.doc,
                   passage,
-                  (inline) => this.renderRewrite(passage.text, inline),
+                  this.rewriteRenderer,
                   this.cardRenderer
                 )
               : null;
@@ -445,17 +498,16 @@ export default class RewritePreview extends Extension {
     return this.editor.pasteParser.parse(normalizePastedMarkdown(text));
   }
 
-  private renderRewrite(text: string, inline: boolean) {
-    const element = document.createElement(inline ? "span" : "div");
-    element.className = EditorStyleHelper.rewrite;
-    const rewrite = this.parse(text);
-    if (!rewrite) {
+  /** Parses the rewrite, and renders it with the styles of a rewrite. */
+  private rewriteRenderer: RewriteRenderer = {
+    parse: (text) => this.parse(text),
+    render: (content, inline) => {
+      const element = document.createElement(inline ? "span" : "div");
+      element.className = EditorStyleHelper.rewrite;
+      element.appendChild(
+        DOMSerializer.fromSchema(this.editor.schema).serializeFragment(content)
+      );
       return element;
-    }
-    const content = (inline && paragraphContent(rewrite)) || rewrite.content;
-    element.appendChild(
-      DOMSerializer.fromSchema(rewrite.type.schema).serializeFragment(content)
-    );
-    return element;
-  }
+    },
+  };
 }

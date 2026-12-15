@@ -27,14 +27,17 @@ function find(state: EditorState, text: string) {
   return { from, to: from + text.length };
 }
 
-const render = () => document.createElement("span");
+const rewrite = {
+  parse: (text: string) => parser.parse(text),
+  render: () => document.createElement("span"),
+};
 const card = { render: () => document.createElement("div") };
 
 describe("passageDecorations", () => {
   it("highlights the passage until the rewrite arrives", () => {
     const state = createEditorState(parser.parse("One two three."));
     const passage = { ...find(state, "two"), text: "" };
-    const positions = passageDecorations(state.doc, passage, render, card)
+    const positions = passageDecorations(state.doc, passage, rewrite, card)
       .find()
       .map((d) => [d.from, d.to]);
     const end = state.doc.child(0).nodeSize;
@@ -50,7 +53,7 @@ describe("passageDecorations", () => {
   it("dims part of a paragraph and shows the rewrite after it", () => {
     const state = createEditorState(parser.parse("One two three."));
     const passage = { ...find(state, "two"), text: "2" };
-    const decorations = passageDecorations(state.doc, passage, render, card);
+    const decorations = passageDecorations(state.doc, passage, rewrite, card);
     const hidden = decorations.find(passage.from, passage.to);
     expect(
       hidden.some(
@@ -61,6 +64,29 @@ describe("passageDecorations", () => {
       )
     ).toBe(true);
     expect(decorations.find().some((d) => d.from === passage.to)).toBe(true);
+  });
+
+  it("dims only the words a rewrite of a paragraph changes", () => {
+    const state = createEditorState(parser.parse("One two three four."));
+    const passage = {
+      ...find(state, "One two three four."),
+      text: "One 2 three four!",
+    };
+    const decorations = passageDecorations(state.doc, passage, rewrite, card);
+    const dimmed = decorations
+      .find()
+      .filter((d) =>
+        JSON.stringify(d).includes(EditorStyleHelper.rewriteRemoved)
+      )
+      .map((d) => state.doc.textBetween(d.from, d.to));
+    expect(dimmed).toEqual(["two", "."]);
+    const widgets = decorations
+      .find()
+      .filter((d) => d.from === d.to)
+      .map((d) => d.from);
+    expect(widgets).toEqual(
+      expect.arrayContaining([find(state, "two").to, find(state, ".").to])
+    );
   });
 
   it("dims whole paragraphs and shows the rewrite after them", () => {
@@ -74,7 +100,7 @@ describe("passageDecorations", () => {
     };
     const second = state.doc.child(0).nodeSize;
     const end = second + state.doc.child(1).nodeSize;
-    const positions = passageDecorations(state.doc, passage, render, card)
+    const positions = passageDecorations(state.doc, passage, rewrite, card)
       .find()
       .map((d) => [d.from, d.to]);
     expect(positions).toEqual(

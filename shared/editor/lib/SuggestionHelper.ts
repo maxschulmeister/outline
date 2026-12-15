@@ -71,6 +71,45 @@ export class SuggestionHelper {
   }
 
   /**
+   * Diffs two versions of inline content word by word. Changes with only
+   * whitespace between them are joined, so they read as a replaced phrase
+   * rather than a list of replaced words.
+   *
+   * @param before the old inline content.
+   * @param after the new inline content.
+   * @returns the runs that stay and that change, as inline nodes, in order.
+   */
+  public static diffInline(before: Fragment, after: Fragment) {
+    const runs = diff(tokenize(before), tokenize(after), (a, b) => a.eq(b));
+    const joined: InlineRun[] = [];
+    runs.forEach((run, index) => {
+      const previous = joined[joined.length - 1];
+      const next = runs[index + 1];
+      if (
+        run.equal &&
+        previous &&
+        !previous.equal &&
+        next &&
+        !next.equal &&
+        run.before.every((node) => !node.text?.trim())
+      ) {
+        previous.before.push(...run.before);
+        previous.after.push(...run.before);
+      } else if (!run.equal && previous && !previous.equal) {
+        previous.before.push(...run.before);
+        previous.after.push(...run.after);
+      } else {
+        joined.push(
+          run.equal
+            ? { equal: true, before: [...run.before] }
+            : { equal: false, before: [...run.before], after: [...run.after] }
+        );
+      }
+    });
+    return joined;
+  }
+
+  /**
    * Accepts a suggestion: removes the text it removes and keeps the text it
    * adds.
    *
@@ -218,6 +257,9 @@ const tokenPattern = /\s+|[\p{L}\p{N}_'’]+|[^\s\p{L}\p{N}_]/gu;
 type DiffRun<T> =
   | { equal: true; before: T[] }
   | { equal: false; before: T[]; after: T[] };
+
+/** A run of an inline diff: inline nodes that stay, or that are replaced. */
+export type InlineRun = DiffRun<Node>;
 
 /**
  * Diffs two sequences by their longest common subsequence.
@@ -428,38 +470,11 @@ class Merger {
    * @returns the merged inline content.
    */
   private mergeInline(before: Node, after: Node) {
-    const runs = diff(tokenize(before), tokenize(after), (a, b) => a.eq(b));
-
-    // Changes with only whitespace between them become one change, which
-    // reads as a replaced phrase rather than a list of replaced words.
-    const joined: DiffRun<Node>[] = [];
-    runs.forEach((run, index) => {
-      const previous = joined[joined.length - 1];
-      const next = runs[index + 1];
-      if (
-        run.equal &&
-        previous &&
-        !previous.equal &&
-        next &&
-        !next.equal &&
-        run.before.every((node) => !node.text?.trim())
-      ) {
-        previous.before.push(...run.before);
-        previous.after.push(...run.before);
-      } else if (!run.equal && previous && !previous.equal) {
-        previous.before.push(...run.before);
-        previous.after.push(...run.after);
-      } else {
-        joined.push(
-          run.equal
-            ? { equal: true, before: [...run.before] }
-            : { equal: false, before: [...run.before], after: [...run.after] }
-        );
-      }
-    });
-
     const result: Node[] = [];
-    for (const run of joined) {
+    for (const run of SuggestionHelper.diffInline(
+      before.content,
+      after.content
+    )) {
       if (run.equal) {
         result.push(...run.before);
       } else {
@@ -534,15 +549,14 @@ class Merger {
 }
 
 /**
- * Splits the inline content of a textblock into words, whitespace,
- * punctuation and inline nodes.
+ * Splits inline content into words, whitespace, punctuation and inline nodes.
  *
- * @param node the textblock.
+ * @param content the inline content.
  * @returns the tokens, as inline nodes.
  */
-function tokenize(node: Node) {
+function tokenize(content: Fragment) {
   const tokens: Node[] = [];
-  node.forEach((child) => {
+  content.forEach((child) => {
     if (!child.isText || !child.text) {
       tokens.push(child);
       return;
