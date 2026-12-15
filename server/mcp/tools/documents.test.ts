@@ -1779,6 +1779,7 @@ describe("update_document with suggest", () => {
     const oauthClient = await buildOAuthClient({
       teamId: user.teamId,
       name: "Claude",
+      avatarUrl: "https://example.com/claude.png",
     });
     const auth = await buildOAuthAuthentication({
       user,
@@ -1823,6 +1824,9 @@ describe("update_document with suggest", () => {
     expect(comments).toHaveLength(1);
     expect(comments[0].kind).toEqual(CommentKind.Suggestion);
     expect(comments[0].agentName).toEqual("Claude");
+    expect(comments[0].agentAvatarUrl).toEqual(
+      "https://example.com/claude.png"
+    );
     expect(comments[0].createdById).toEqual(user.id);
     expect(comments[0].toPlainText()).toEqual(
       "Financial Analytics and financial"

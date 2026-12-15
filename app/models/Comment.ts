@@ -2,9 +2,10 @@ import invariant from "invariant";
 import { uniq } from "es-toolkit/compat";
 import { action, computed, observable } from "mobx";
 import { Pagination } from "@shared/constants";
+import { stringToColor } from "@shared/utils/color";
 import type { CommentAnchor } from "@shared/editor/commands/comment";
 import type { ProsemirrorData, ReactionSummary } from "@shared/types";
-import { CommentKind } from "@shared/types";
+import { CommentKind, type CommentResolution } from "@shared/types";
 import User from "~/models/User";
 import { client } from "~/utils/ApiClient";
 import Document from "./Document";
@@ -102,6 +103,18 @@ class Comment extends Model {
   agentName: string | null = null;
 
   /**
+   * The avatar of the agent that wrote the comment, if it has one.
+   */
+  @observable
+  agentAvatarUrl: string | null = null;
+
+  /**
+   * Whether a resolved suggestion was accepted or rejected.
+   */
+  @observable
+  resolution: CommentResolution | null = null;
+
+  /**
    * Active reactions for this comment.
    *
    * Note: This contains just the emoji with the associated user-ids.
@@ -146,9 +159,27 @@ class Comment extends Model {
 
   /**
    * Resolve the comment
+   *
+   * @param resolution Whether a suggestion was accepted or rejected
+   * @returns The resolved comment
    */
-  public resolve() {
-    return this.store.rootStore.comments.resolve(this.id);
+  public resolve(resolution?: CommentResolution) {
+    return this.store.rootStore.comments.resolve(this.id, resolution);
+  }
+
+  /**
+   * The agent that wrote the comment for its author, as an avatar, if any.
+   */
+  @computed
+  public get agent() {
+    return this.agentName
+      ? {
+          id: this.agentName,
+          name: this.agentName,
+          avatarUrl: this.agentAvatarUrl,
+          color: stringToColor(this.agentName),
+        }
+      : undefined;
   }
 
   /**

@@ -10,6 +10,7 @@ import { breakpoint } from "@shared/styles/breakpoint";
 import EventBoundary from "@shared/components/EventBoundary";
 import { s, hover } from "@shared/styles";
 import type { ProsemirrorData } from "@shared/types";
+import { CommentResolution } from "@shared/types";
 import { dateToRelative } from "@shared/utils/date";
 import { Minute } from "@shared/utils/time";
 import type Comment from "~/models/Comment";
@@ -241,7 +242,7 @@ function CommentThreadItem({
     <Flex gap={8} align="flex-start">
       {firstOfAuthor && (
         <AvatarSpacer>
-          <Avatar model={comment.createdBy} size={24} />
+          <Avatar model={comment.agent ?? comment.createdBy} size={24} />
         </AvatarSpacer>
       )}
       <CommentContextMenu
@@ -278,6 +279,15 @@ function CommentThreadItem({
               {showAuthor && showTime && <> &middot; </>}
               {showTime && (
                 <Time dateTime={comment.createdAt} addSuffix shorten />
+              )}
+              {comment.resolution && (
+                <>
+                  {" "}
+                  &middot;{" "}
+                  {comment.resolution === CommentResolution.Accepted
+                    ? t("Accepted")
+                    : t("Rejected")}
+                </>
               )}
               {showEdited && (
                 <>

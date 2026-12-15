@@ -328,7 +328,7 @@ router.post(
   validate(T.CommentsResolveSchema),
   transaction(),
   async (ctx: Context<T.CommentsResolveReq>) => {
-    const { id } = ctx.input.body;
+    const { id, resolution } = ctx.input.body;
     const { user } = ctx.auth;
     const { transaction } = ctx;
 
@@ -346,7 +346,7 @@ router.post(
     authorize(user, "resolve", comment);
     authorize(user, "update", document);
 
-    comment.resolve(user);
+    comment.resolve(user, resolution);
     await comment.saveWithCtx(ctx, { silent: true });
 
     ctx.body = {

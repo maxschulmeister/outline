@@ -4,14 +4,19 @@ import { useRef, useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useRouteMatch } from "react-router-dom";
 import styled from "styled-components";
+import { CheckmarkIcon, CloseIcon } from "outline-icons";
+import { toast } from "sonner";
 import type { ProsemirrorData } from "@shared/types";
-import { UserPreference } from "@shared/types";
+import { CommentResolution, UserPreference } from "@shared/types";
+import { errToString } from "@shared/utils/error";
 import ButtonSmall from "~/components/ButtonSmall";
 import { useDocumentContext } from "~/components/DocumentContext";
 import Empty from "~/components/Empty";
 import Fade from "~/components/Fade";
 import Flex from "~/components/Flex";
+import NudeButton from "~/components/NudeButton";
 import Scrollable from "~/components/Scrollable";
+import Tooltip from "~/components/Tooltip";
 import { ArrowDownIcon } from "~/components/Icons/ArrowIcon";
 import { useSplitView } from "~/components/SplitView/context";
 import useCurrentUser from "~/hooks/useCurrentUser";
@@ -80,6 +85,29 @@ function Comments() {
       ? comments.resolvedThreadsInDocument(document.id, sortOption)
       : comments.unresolvedThreadsInDocument(document.id, sortOption);
   const hasComments = threads.length > 0;
+  const suggestions = viewingResolved
+    ? []
+    : threads.filter((thread) => thread.isSuggestion);
+
+  // All suggestions change the document as one change, which one undo reverts.
+  const handleResolveSuggestions = async (accept: boolean) => {
+    editor?.resolveSuggestions(
+      suggestions.map((thread) => thread.id),
+      accept
+    );
+    setFocusedCommentId(null);
+    try {
+      await Promise.all(
+        suggestions.map((thread) =>
+          thread.resolve(
+            accept ? CommentResolution.Accepted : CommentResolution.Rejected
+          )
+        )
+      );
+    } catch (err) {
+      toast.error(errToString(err));
+    }
+  };
 
   const scrollToBottom = () => {
     if (scrollableRef.current) {
@@ -204,12 +232,34 @@ function Comments() {
           <div style={isMobile ? { padding: "0 8px" } : undefined}>
             {t("Comments")}
           </div>
-          <CommentSortMenu
-            viewingResolved={viewingResolved}
-            onChange={(val) => {
-              setViewingResolved(val === "resolved");
-            }}
-          />
+          <Flex align="center" gap={4}>
+            {can.update && suggestions.length > 1 && (
+              <>
+                <Tooltip content={t("Reject all suggestions")}>
+                  <NudeButton
+                    aria-label={t("Reject all suggestions")}
+                    onClick={() => handleResolveSuggestions(false)}
+                  >
+                    <CloseIcon />
+                  </NudeButton>
+                </Tooltip>
+                <Tooltip content={t("Accept all suggestions")}>
+                  <NudeButton
+                    aria-label={t("Accept all suggestions")}
+                    onClick={() => handleResolveSuggestions(true)}
+                  >
+                    <CheckmarkIcon />
+                  </NudeButton>
+                </Tooltip>
+              </>
+            )}
+            <CommentSortMenu
+              viewingResolved={viewingResolved}
+              onChange={(val) => {
+                setViewingResolved(val === "resolved");
+              }}
+            />
+          </Flex>
         </Flex>
       }
       onClose={() => {

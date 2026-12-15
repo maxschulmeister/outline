@@ -36,6 +36,8 @@ export default function present(
     reactions: comment.reactions ?? [],
     kind: comment.kind,
     agentName: comment.agentName,
+    agentAvatarUrl: comment.agentAvatarUrl,
+    resolution: comment.resolution,
     anchorText,
   };
 }

@@ -1,6 +1,6 @@
 import { isEmpty } from "es-toolkit/compat";
 import { z } from "zod";
-import { CommentStatusFilter } from "@shared/types";
+import { CommentResolution, CommentStatusFilter } from "@shared/types";
 import { commentSchema } from "@server/editor";
 import { BaseSchema, ProsemirrorSchema } from "@server/routes/api/schema";
 import { zodEmojiType } from "@server/utils/zod";
@@ -130,7 +130,10 @@ export const CommentsInfoSchema = z.object({
 export type CommentsInfoReq = z.infer<typeof CommentsInfoSchema>;
 
 export const CommentsResolveSchema = z.object({
-  body: BaseIdSchema,
+  body: BaseIdSchema.extend({
+    /** Whether a suggestion was accepted or rejected. */
+    resolution: z.enum(CommentResolution).optional(),
+  }),
 });
 
 export type CommentsResolveReq = z.infer<typeof CommentsResolveSchema>;

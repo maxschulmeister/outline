@@ -38,9 +38,9 @@ type Props = {
   findText?: string;
   /**
    * Suggests the text change for review as a comment thread, instead of
-   * applying it, with the name of the agent that suggests it.
+   * applying it, with the name and avatar of the agent that suggests it.
    */
-  suggestion?: { agentName?: string | null };
+  suggestion?: { agentName?: string | null; agentAvatarUrl?: string | null };
   /** Whether the document should be published to the collection */
   publish?: boolean;
   /** The ID of the collection to publish the document to */
@@ -190,6 +190,7 @@ export default async function documentUpdater(
       id: suggestionId,
       kind: CommentKind.Suggestion,
       agentName: suggestion?.agentName ?? null,
+      agentAvatarUrl: suggestion?.agentAvatarUrl ?? null,
       data: SuggestionHelper.excerpt(content, suggestionId),
       createdById: user.id,
       documentId: document.id,

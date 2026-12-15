@@ -2,7 +2,11 @@ import { Node } from "prosemirror-model";
 import { prosemirrorToYDoc } from "y-prosemirror";
 import * as Y from "yjs";
 import type { ProsemirrorData, ReactionSummary } from "@shared/types";
-import { CommentStatusFilter } from "@shared/types";
+import {
+  CommentKind,
+  CommentResolution,
+  CommentStatusFilter,
+} from "@shared/types";
 import { ProsemirrorHelper as SharedProsemirrorHelper } from "@shared/utils/ProsemirrorHelper";
 import documentCollaborativeUpdater from "@server/commands/documentCollaborativeUpdater";
 import { schema } from "@server/editor";
@@ -1186,6 +1190,48 @@ describe("#comments.update", () => {
 });
 
 describe("#comments.resolve", () => {
+  it("records whether a suggestion was accepted or rejected", async () => {
+    const user = await buildUser();
+    const document = await buildDocument({
+      userId: user.id,
+      teamId: user.teamId,
+    });
+    const comment = await buildComment({
+      userId: user.id,
+      documentId: document.id,
+      kind: CommentKind.Suggestion,
+    });
+
+    const res = await server.post("/api/comments.resolve", user, {
+      body: { id: comment.id, resolution: CommentResolution.Rejected },
+    });
+    const body = await res.json();
+
+    expect(res.status).toEqual(200);
+    expect(body.data.resolvedAt).toBeTruthy();
+    expect(body.data.resolution).toEqual(CommentResolution.Rejected);
+  });
+
+  it("refuses a resolution for a comment that is not a suggestion", async () => {
+    const user = await buildUser();
+    const document = await buildDocument({
+      userId: user.id,
+      teamId: user.teamId,
+    });
+    const comment = await buildComment({
+      userId: user.id,
+      documentId: document.id,
+    });
+
+    const res = await server.post("/api/comments.resolve", user, {
+      body: { id: comment.id, resolution: CommentResolution.Accepted },
+    });
+
+    expect(res.status).toEqual(400);
+    await comment.reload();
+    expect(comment.resolvedAt).toBeNull();
+  });
+
   it("should require authentication", async () => {
     const res = await server.post("/api/comments.resolve");
     const body = await res.json();

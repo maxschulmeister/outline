@@ -9,6 +9,7 @@ import {
   TrashIcon,
 } from "outline-icons";
 import { toast } from "sonner";
+import { CommentResolution } from "@shared/types";
 import type Comment from "~/models/Comment";
 import CommentDeleteDialog from "~/components/CommentDeleteDialog";
 import ViewReactionsDialog from "~/components/Reactions/ViewReactionsDialog";
@@ -92,7 +93,9 @@ export const resolveSuggestionActionFactory = ({
       stores.policies.abilities(comment.documentId).update,
     perform: async () => {
       onResolve();
-      await comment.resolve();
+      await comment.resolve(
+        accept ? CommentResolution.Accepted : CommentResolution.Rejected
+      );
     },
   });
 

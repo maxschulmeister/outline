@@ -28,7 +28,7 @@ import {
   buildAPIContext,
   buildSiblingIndexMap,
   getActorFromContext,
-  getAgentName,
+  getAgent,
   getBreadcrumbsForDocuments,
   getDocumentBreadcrumb,
   getPublicShareUrlForDocument,
@@ -845,9 +845,7 @@ export function documentTools(server: McpServer, scopes: string[]) {
               document,
               ...changes,
               collectionId,
-              suggestion: suggest
-                ? { agentName: await getAgentName(context) }
-                : undefined,
+              suggestion: suggest ? await getAgent(context) : undefined,
             });
 
             // Every save increments revisionCount, so an unchanged count means

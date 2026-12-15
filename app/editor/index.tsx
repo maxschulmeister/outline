@@ -1010,19 +1010,22 @@ export class Editor extends React.PureComponent<
   };
 
   /**
-   * Accepts or rejects a suggestion in the document. This works in read-only
-   * mode too, as reviewing a suggestion is allowed to users who can edit.
+   * Accepts or rejects suggestions in the document, as one change. This works
+   * in read-only mode too, as reviewing a suggestion is allowed to users who
+   * can edit.
    *
-   * @param id the id of the suggestion.
-   * @param accept whether to accept rather than reject it.
+   * @param ids the ids of the suggestions.
+   * @param accept whether to accept rather than reject them.
    */
-  public resolveSuggestion = (id: string, accept: boolean) => {
+  public resolveSuggestions = (ids: string[], accept: boolean) => {
     const { state, dispatch } = this.view;
     const tr = state.tr;
-    if (accept) {
-      SuggestionHelper.accept(tr, id);
-    } else {
-      SuggestionHelper.reject(tr, id);
+    for (const id of ids) {
+      if (accept) {
+        SuggestionHelper.accept(tr, id);
+      } else {
+        SuggestionHelper.reject(tr, id);
+      }
     }
     if (tr.docChanged) {
       dispatch(tr);

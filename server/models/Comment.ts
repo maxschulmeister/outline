@@ -22,7 +22,11 @@ import {
   IsIn,
 } from "sequelize-typescript";
 import type { ProsemirrorData, ReactionSummary } from "@shared/types";
-import { CommentKind, CommentStatusFilter } from "@shared/types";
+import {
+  CommentKind,
+  CommentResolution,
+  CommentStatusFilter,
+} from "@shared/types";
 import { ProsemirrorHelper } from "@shared/utils/ProsemirrorHelper";
 import { CommentValidation } from "@shared/validations";
 import { commentSchema, serializer } from "@server/editor";
@@ -35,6 +39,7 @@ import type { Context } from "@server/types";
 import User from "./User";
 import { type HookContext } from "./base/Model";
 import ParanoidModel from "./base/ParanoidModel";
+import IsUrlOrRelativePath from "./validators/IsUrlOrRelativePath";
 import TextLength from "./validators/TextLength";
 import { SkipChangeset } from "./decorators/Changeset";
 
@@ -81,6 +86,16 @@ class Comment extends ParanoidModel<
   /** The name of the agent that wrote the comment for its author, if any. */
   @Column(DataType.STRING)
   agentName: string | null;
+
+  /** The avatar of the agent that wrote the comment, if it has one. */
+  @IsUrlOrRelativePath
+  @Column(DataType.STRING)
+  agentAvatarUrl: string | null;
+
+  /** Whether a resolved suggestion was accepted or rejected. */
+  @IsIn([Object.values(CommentResolution)])
+  @Column(DataType.STRING)
+  resolution: CommentResolution | null;
 
   // associations
 
@@ -236,14 +251,20 @@ class Comment extends ParanoidModel<
    * Resolve the comment. Note this does not save the comment to the database.
    *
    * @param resolvedBy The user who resolved the comment
+   * @param resolution Whether a suggestion was accepted or rejected
    */
-  public resolve(resolvedBy: User) {
+  public resolve(resolvedBy: User, resolution?: CommentResolution) {
     if (this.isResolved) {
       throw ValidationError("Comment is already resolved");
     }
     if (this.parentCommentId) {
       throw ValidationError("Cannot resolve a reply");
     }
+    if (resolution && this.kind !== CommentKind.Suggestion) {
+      throw ValidationError("Only a suggestion can be accepted or rejected");
+    }
+
+    this.resolution = resolution ?? null;
 
     this.resolvedById = resolvedBy.id;
     this.resolvedBy = resolvedBy;
@@ -261,6 +282,7 @@ class Comment extends ParanoidModel<
     this.resolvedById = null;
     this.resolvedBy = null;
     this.resolvedAt = null;
+    this.resolution = null;
   }
 
   /**

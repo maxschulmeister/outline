@@ -311,6 +311,8 @@ async function duplicateRoots(
           ),
           kind: comment.kind,
           agentName: comment.agentName,
+          agentAvatarUrl: comment.agentAvatarUrl,
+          resolution: comment.resolution,
           createdById: comment.createdById,
           createdAt: comment.createdAt,
           updatedAt: comment.updatedAt,

@@ -6,7 +6,11 @@ import type { DeepPartial } from "utility-types";
 import { randomUUID } from "node:crypto";
 import { randomString } from "@shared/random";
 import { Hour } from "@shared/utils/time";
-import type { ProsemirrorData, ReactionSummary } from "@shared/types";
+import type {
+  CommentKind,
+  ProsemirrorData,
+  ReactionSummary,
+} from "@shared/types";
 import {
   CollectionPermission,
   FileOperationState,
@@ -514,9 +518,11 @@ export async function buildComment(overrides: {
   resolvedById?: string;
   reactions?: ReactionSummary[];
   createdAt?: Date;
+  kind?: CommentKind;
 }) {
   const comment = await Comment.create(
     {
+      kind: overrides.kind,
       resolvedById: overrides.resolvedById,
       parentCommentId: overrides.parentCommentId,
       documentId: overrides.documentId,

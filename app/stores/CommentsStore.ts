@@ -2,6 +2,7 @@ import invariant from "invariant";
 import { compact, differenceBy, keyBy, orderBy, uniq } from "es-toolkit/compat";
 import { action, makeObservable, override } from "mobx";
 import { computedFn } from "mobx-utils";
+import type { CommentResolution } from "@shared/types";
 import Comment from "~/models/Comment";
 import { type CommentSortOption, CommentSortType } from "~/types";
 import { client } from "~/utils/ApiClient";
@@ -123,12 +124,17 @@ export default class CommentsStore extends Store<Comment> {
    * Resolve a comment thread with the given ID.
    *
    * @param id ID of the comment to resolve
+   * @param resolution Whether a suggestion was accepted or rejected
    * @returns Resolved comment
    */
   @action
-  resolve = async (id: string): Promise<Comment> => {
+  resolve = async (
+    id: string,
+    resolution?: CommentResolution
+  ): Promise<Comment> => {
     const res = await client.post("/comments.resolve", {
       id,
+      resolution,
     });
     invariant(res?.data, "Comment not available");
     this.addPolicies(res.policies);

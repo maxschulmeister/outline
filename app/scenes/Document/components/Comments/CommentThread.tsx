@@ -118,7 +118,7 @@ function CommentThread({
 
   const handleResolveSuggestion = React.useCallback(
     (accept: boolean) => {
-      editor?.resolveSuggestion(thread.id, accept);
+      editor?.resolveSuggestions([thread.id], accept);
     },
     [editor, thread.id]
   );
@@ -128,7 +128,7 @@ function CommentThread({
   const handleDelete = React.useCallback(
     (commentId: string) => {
       if (thread.isSuggestion && commentId === thread.id) {
-        editor?.resolveSuggestion(commentId, false);
+        editor?.resolveSuggestions([commentId], false);
       }
       editor?.removeComment(commentId);
     },

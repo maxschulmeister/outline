@@ -30,26 +30,26 @@ export function getActorFromContext(context: McpContext) {
 }
 
 /**
- * Returns the name of the agent that makes an MCP request: the name given by
- * an agent that runs in Outline, or the name of the OAuth app whose token it
- * uses.
+ * Returns the agent that makes an MCP request: the one named by an agent that
+ * runs in Outline, or the OAuth app whose token it uses.
  *
  * @param context - the MCP request context.
- * @returns the name of the agent, or null if it is not known.
+ * @returns the name and avatar of the agent, which are null if not known.
  */
-export async function getAgentName(context: McpContext) {
+export async function getAgent(context: McpContext) {
   const authInfo = context.http?.authInfo;
   const agentName = authInfo?.extra?.agentName;
   if (typeof agentName === "string") {
-    return agentName;
+    return { agentName, agentAvatarUrl: null };
   }
-  if (!authInfo?.token || !OAuthAuthentication.match(authInfo.token)) {
-    return null;
-  }
-  const authentication = await OAuthAuthentication.findByAccessToken(
-    authInfo.token
-  );
-  return authentication?.oauthClient?.name ?? null;
+  const authentication =
+    authInfo?.token && OAuthAuthentication.match(authInfo.token)
+      ? await OAuthAuthentication.findByAccessToken(authInfo.token)
+      : null;
+  return {
+    agentName: authentication?.oauthClient?.name ?? null,
+    agentAvatarUrl: authentication?.oauthClient?.avatarUrl ?? null,
+  };
 }
 
 /**
