@@ -23,3 +23,7 @@ data/*
 !.yarn/releases
 .yarn/releases
 !.yarn/sdks
+
+# Vitest browser mode failure screenshots and attachments
+__screenshots__
+.vitest-attachments

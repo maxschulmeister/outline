@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { globSync } from "glob";
+import { playwright } from "@vitest/browser-playwright";
 import swc from "unplugin-swc";
 import { configDefaults, defineConfig } from "vitest/config";
 import { overrides } from "./fihub/vite/overrides";
@@ -156,6 +157,29 @@ export default defineConfig({
           globals: true,
           environment: "node",
           include: ["fihub/**/*.test.{ts,tsx}"],
+          exclude: [...configDefaults.exclude, "fihub/**/*.browser.test.tsx"],
+        },
+      },
+      {
+        ...sharedConfig,
+        // Find the dependencies to optimize up front. Optimizing one found
+        // during a run reloads the test page.
+        optimizeDeps: {
+          entries: ["fihub/**/*.browser.test.tsx"],
+          // Imported by the compiled JSX, which the scan does not see.
+          include: ["react/jsx-runtime"],
+        },
+        test: {
+          // Behavior that needs layout, scrolling or navigation, in Chromium.
+          name: "fihub-browser",
+          globals: true,
+          include: ["fihub/**/*.browser.test.tsx"],
+          browser: {
+            enabled: true,
+            headless: true,
+            provider: playwright(),
+            instances: [{ browser: "chromium" }],
+          },
         },
       },
     ],

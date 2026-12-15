@@ -1,0 +1,26 @@
+name: Fihub tests
+
+# Runs the fork's own tests, including the browser tests of the Radix
+# replacements in fihub/radix, which the upstream CI workflow does not run.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: fihub-tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/install
+      # The tests run headless, which only needs Chromium's headless shell.
+      - run: yarn playwright install --with-deps --only-shell chromium
+      - run: yarn test:fihub

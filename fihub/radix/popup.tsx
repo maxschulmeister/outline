@@ -1,3 +1,4 @@
+import { renderElement } from "@ui-sdk/react/primitive";
 import * as React from "react";
 
 // Helpers that map Radix popup props onto UI SDK popups, shared by the
@@ -126,9 +127,38 @@ export function preventsAutoFocus(handler?: (event: Event) => void) {
 }
 
 /**
+ * Asks a Radix close auto focus handler where focus goes as its popup closes,
+ * for a UI SDK `finalFocus` function. UI SDK only calls it while focus is in
+ * the closing popup.
+ *
+ * @param handler the Radix `onCloseAutoFocus` handler.
+ * @returns undefined to return focus to the trigger, or the element to keep
+ * focus on.
+ */
+function closeAutoFocusTarget(handler: (event: Event) => void) {
+  const before = document.activeElement;
+  if (!preventsAutoFocus(handler)) {
+    return undefined;
+  }
+
+  // The handler moved focus itself.
+  const after = document.activeElement;
+  if (after instanceof HTMLElement && after !== before) {
+    return after;
+  }
+
+  // Leave focus alone, as Radix does. Focus would leave the popup as it hides,
+  // so it goes to the body now. UI SDK takes the body as where focus is.
+  if (before instanceof HTMLElement) {
+    before.blur();
+  }
+  return document.body;
+}
+
+/**
  * Maps Radix auto focus handlers to UI SDK focus targets. The open handler
- * runs as the popup opens; the close handler is asked once, since upstream
- * close handlers only prevent the focus move.
+ * runs as the popup opens and the close handler as it closes, since upstream
+ * handlers move focus themselves or decide by what happened while it was open.
  *
  * @param handlers the Radix handlers of the content.
  * @returns the UI SDK `initialFocus` and `finalFocus` props.
@@ -147,7 +177,9 @@ export function focusProps({
           return active instanceof HTMLElement ? active : undefined;
         }
       : undefined,
-    finalFocus: preventsAutoFocus(onCloseAutoFocus) ? "none" : undefined,
+    finalFocus: onCloseAutoFocus
+      ? () => closeAutoFocusTarget(onCloseAutoFocus)
+      : undefined,
   };
 }
 
@@ -178,6 +210,59 @@ export function asChildProps(
       : { render: <span style={{ display: "contents" }}>{inner}</span> };
   }
   return { render: children };
+}
+
+/**
+ * Turns Radix `asChild` children into props for a UI SDK trigger that also
+ * carries the Radix `data-state` attribute while its popup is open. Upstream
+ * styles keep row actions visible with it, and sidebar links and breadcrumbs
+ * read it to skip navigating while a menu inside them is open.
+ *
+ * @param tag the element the trigger renders without `asChild`.
+ * @param asChild whether the trigger renders its child.
+ * @param children the trigger's children.
+ * @param options.stayOutsideLinks keep the trigger's click from following a
+ * surrounding link.
+ * @returns props for the UI SDK trigger part.
+ */
+export function triggerProps(
+  tag: string,
+  asChild: boolean | undefined,
+  children: React.ReactNode,
+  options: { stayOutsideLinks?: boolean } = {}
+) {
+  const { render, children: content } = asChildProps(asChild, children);
+
+  return {
+    children: content,
+    render: (props: Record<string, unknown>, state: { open: boolean }) => {
+      const { onClick } = props;
+
+      return renderElement(
+        tag,
+        {
+          ...props,
+          ...(options.stayOutsideLinks && {
+            onClick: (event: React.MouseEvent) => {
+              if (typeof onClick === "function") {
+                onClick(event);
+              }
+
+              // A modal Radix menu blocks pointer events once it opens, so
+              // the click never reaches a surrounding link, such as a sidebar
+              // row. UI SDK popups do not, and the browser would follow it. A
+              // UI SDK part skips a click that is already prevented, so this
+              // prevents it after the part's own handler.
+              event.preventDefault();
+            },
+          }),
+          "data-state": state.open ? "open" : "closed",
+        },
+        render,
+        state
+      );
+    },
+  };
 }
 
 /**

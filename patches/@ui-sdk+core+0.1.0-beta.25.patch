@@ -1,0 +1,23 @@
+diff --git a/node_modules/@ui-sdk/core/dist/foundation/popups/modal.js b/node_modules/@ui-sdk/core/dist/foundation/popups/modal.js
+index c20134d..bde2bd7 100644
+--- a/node_modules/@ui-sdk/core/dist/foundation/popups/modal.js
++++ b/node_modules/@ui-sdk/core/dist/foundation/popups/modal.js
+@@ -88,10 +88,16 @@ function measureScroller(doc) {
+ }
+ function documentScroller(doc, view) {
+   const { body, documentElement: root } = doc;
+-  if (!body || view.getComputedStyle(root).overflowY === "visible") {
++  if (!body) {
+     return root;
+   }
+-  return /auto|scroll/.test(view.getComputedStyle(body).overflowY) ? body : root;
++  const bodyOverflow = view.getComputedStyle(body).overflowY;
++  if (view.getComputedStyle(root).overflowY === "visible") {
++    // The page takes its overflow from the body then. Locking the root would
++    // take it from the root instead, and Chrome scrolls the page to the top.
++    return bodyOverflow === "visible" ? root : body;
++  }
++  return /auto|scroll/.test(bodyOverflow) ? body : root;
+ }
+ function gutterWidth(scroller, doc, view, computed) {
+   if (scroller === doc.documentElement) {
