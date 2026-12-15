@@ -1,4 +1,5 @@
 import { compact, isNil, uniq } from "es-toolkit/compat";
+import { Transform } from "prosemirror-transform";
 import type {
   Identifier,
   InferAttributes,
@@ -54,6 +55,7 @@ import type {
   SourceMetadata,
 } from "@shared/types";
 import { DocumentPreferenceDefaults } from "@shared/constants";
+import { SuggestionHelper } from "@shared/editor/lib/SuggestionHelper";
 import { withTrailingNode } from "@shared/editor/lib/trailingNode";
 import { toError } from "@shared/utils/error";
 import { ProsemirrorHelper } from "@shared/utils/ProsemirrorHelper";
@@ -1104,14 +1106,26 @@ class Document extends ArchivableModel<
    * Revert the state of the document to match the passed revision.
    *
    * @param revision The revision to revert to.
+   * @param openSuggestionIds The suggestions of the revision to keep, as their
+   * threads are open. Others are left out, as nobody could review them.
    */
-  restoreFromRevision = async (revision: Revision) => {
+  restoreFromRevision = async (
+    revision: Revision,
+    openSuggestionIds: Set<string> = new Set()
+  ) => {
     if (revision.documentId !== this.id) {
       throw new Error("Revision does not belong to this document");
     }
 
+    const content = new Transform(DocumentHelper.toProsemirror(revision));
+    for (const id of SuggestionHelper.ids(content.doc)) {
+      if (!openSuggestionIds.has(id)) {
+        SuggestionHelper.reject(content, id);
+      }
+    }
+
     // match the editor's normalized form so open editors do not repair it
-    const doc = withTrailingNode(DocumentHelper.toProsemirror(revision));
+    const doc = withTrailingNode(content.doc);
     this.content = doc.toJSON();
     this.text = await DocumentHelper.toMarkdown(revision, {
       includeTitle: false,

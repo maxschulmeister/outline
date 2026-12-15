@@ -69,6 +69,7 @@ import {
 import { SearchQuerySource } from "@server/models/SearchQuery";
 import AttachmentHelper from "@server/models/helpers/AttachmentHelper";
 import { DocumentHelper } from "@server/models/helpers/DocumentHelper";
+import { SuggestionHelper } from "@shared/editor/lib/SuggestionHelper";
 import {
   authorizeFilterFields,
   buildWhere,
@@ -1350,7 +1351,10 @@ router.post(
       icon: original.icon,
       color: original.color,
       title: original.title,
-      content: original.content,
+      // Pending suggestions are not part of the template.
+      content: SuggestionHelper.withoutSuggestions(
+        DocumentHelper.toProsemirror(original)
+      ).toJSON(),
     });
 
     // reload to get all of the data needed to present (user, collection etc)

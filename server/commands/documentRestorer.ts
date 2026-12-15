@@ -1,7 +1,8 @@
 import { traceFunction } from "@server/logging/tracing";
 import { ParamRequiredError, ValidationError } from "@server/errors";
 import { Transaction } from "sequelize";
-import { Collection, Document, Revision } from "@server/models";
+import { CommentKind } from "@shared/types";
+import { Collection, Comment, Document, Revision } from "@server/models";
 import { authorize } from "@server/policies";
 import type { Context } from "@server/types";
 
@@ -59,7 +60,19 @@ async function documentRestorer(
     });
     document.state = state;
 
-    await document.restoreFromRevision(revision);
+    const openSuggestions = await Comment.unscoped().findAll({
+      attributes: ["id"],
+      where: {
+        documentId: document.id,
+        kind: CommentKind.Suggestion,
+        resolvedAt: null,
+      },
+      transaction,
+    });
+    await document.restoreFromRevision(
+      revision,
+      new Set(openSuggestions.map((comment) => comment.id))
+    );
     await document.saveWithCtx(ctx, undefined, { name: "restore" });
     return document;
   }

@@ -15,6 +15,7 @@ import {
   HeadingPrefixStyle,
   StatusFilter,
   TeamPreference,
+  TextEditMode,
   UserRole,
 } from "@shared/types";
 import { TextHelper } from "@shared/utils/TextHelper";
@@ -35,6 +36,7 @@ import {
   GroupMembership,
   Relationship,
   Share,
+  Template,
 } from "@server/models";
 import { RelationshipType } from "@server/models/Relationship";
 import { DocumentHelper } from "@server/models/helpers/DocumentHelper";
@@ -4790,6 +4792,38 @@ describe("#documents.templatize", () => {
     expect(res.status).toBe(200);
     expect(body.data.publishedAt).toBeTruthy();
     expect(body.data.collectionId).toEqual(collection.id);
+  });
+  it("should create a template without pending suggestions", async () => {
+    const user = await buildUser();
+    const collection = await buildCollection({
+      createdById: user.id,
+      teamId: user.teamId,
+    });
+    const document = await buildDocument({
+      userId: user.id,
+      teamId: user.teamId,
+      collectionId: collection.id,
+      text: "One two",
+    });
+    DocumentHelper.applyMarkdownToDocument(
+      document,
+      "three",
+      TextEditMode.Patch,
+      "two",
+      undefined,
+      faker.string.uuid()
+    );
+    await document.save();
+
+    const res = await server.post("/api/documents.templatize", user, {
+      body: { id: document.id, collectionId: collection.id, publish: true },
+    });
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    const template = await Template.findByPk(body.data.id, {
+      rejectOnEmpty: true,
+    });
+    expect(template.content).toEqual(parser.parse("One two").toJSON());
   });
   it("should create a published workspace template", async () => {
     const admin = await buildAdmin();
