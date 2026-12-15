@@ -52,6 +52,49 @@ it("runs a cancellable, time-limited worker without inheriting secrets or Node f
   expect(onEvent).toHaveBeenCalledOnce();
 });
 
+it("relays Outline tool calls to the host and their failures as error results", async () => {
+  const { child, send } = stubWorker();
+  const result = { text: '{"id":"1"}', isError: false };
+  const onTool = vi
+    .fn()
+    .mockResolvedValueOnce(result)
+    .mockRejectedValueOnce(new Error("Not allowed."));
+  const pending = runAgent(
+    input,
+    new AbortController().signal,
+    vi.fn(),
+    undefined,
+    onTool
+  );
+  const args = { title: "Intro" };
+  child.emit("message", {
+    type: "tool",
+    callId: "1",
+    name: "create_document",
+    args,
+  });
+  child.emit("message", {
+    type: "tool",
+    callId: "2",
+    name: "delete_document",
+    args: {},
+  });
+  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(3));
+  expect(onTool).toHaveBeenCalledWith("create_document", args);
+  expect(send).toHaveBeenCalledWith({
+    type: "tool_result",
+    callId: "1",
+    result,
+  });
+  expect(send).toHaveBeenCalledWith({
+    type: "tool_result",
+    callId: "2",
+    result: { text: "Not allowed.", isError: true },
+  });
+  child.emit("error", new Error("done"));
+  await expect(pending).rejects.toThrow("Agent failed");
+});
+
 it("terminates the worker if the stream consumer fails", async () => {
   const { child, kill } = stubWorker();
   const pending = runAgent(input, new AbortController().signal, () => {

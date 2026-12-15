@@ -134,6 +134,32 @@ export interface AgentInput {
   thinkingLevel?: ThinkingLevel;
   agentDir?: string;
   extensions?: string[];
+  workspace?: Workspace;
+}
+
+/** The Outline tools of a turn and the document the agent was opened on. */
+export interface Workspace {
+  documentId: string;
+  tools: WorkspaceTool[];
+  /** How to use the tools, from the Outline MCP server. */
+  instructions?: string;
+}
+
+/** An Outline MCP tool the agent calls with the user’s permissions. */
+export interface WorkspaceTool {
+  name: string;
+  label: string;
+  description: string;
+  /** The JSON Schema of the tool’s arguments. */
+  inputSchema: Record<string, unknown>;
+  readOnly: boolean;
+}
+
+export interface WorkspaceToolResult {
+  text: string;
+  isError: boolean;
+  /** The current document after a write, when it can still be read. */
+  document?: string;
 }
 
 export type DocumentEdit =

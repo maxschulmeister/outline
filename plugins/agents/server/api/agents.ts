@@ -57,7 +57,11 @@ import {
   restoreDocumentContent,
   type UndoSnapshot,
 } from "../undo";
-import { callDocumentTool } from "../mcp";
+import {
+  callDocumentTool,
+  callWorkspaceTool,
+  listWorkspaceTools,
+} from "../mcp";
 import {
   antigravityExtensionPath,
   getLocalAgentDir,
@@ -672,13 +676,11 @@ router.post(
       throw ValidationError("Start a new chat.");
     }
     const editable = !!can(user, "update", document);
-    const markdown = await callDocumentTool(
-      user,
-      document.id,
-      false,
-      "fetch",
-      {}
-    );
+    const [markdown, tools] = await Promise.all([
+      callDocumentTool(user, document.id, false, "fetch", {}),
+      listWorkspaceTools(user),
+    ]);
+    const workspace = { ...tools, documentId: document.id };
     const signal = getClientAbortSignal(ctx.res);
     const stream = new PassThrough();
 
@@ -718,6 +720,12 @@ router.post(
         : [];
       const timestamp = Date.now();
 
+      // The current document after a write, when it can still be read.
+      const readCurrent = () =>
+        callDocumentTool(user, document.id, false, "fetch", {}).catch(
+          () => undefined
+        );
+
       // Keep the content from before the turn's first edit, so the turn can be undone.
       let undo: UndoSnapshot | undefined;
       const handleEdit = editable
@@ -736,19 +744,23 @@ router.post(
               content: before,
               lastRevision: await readRevision(document.id),
             };
-            try {
-              return await callDocumentTool(
-                user,
-                document.id,
-                false,
-                "fetch",
-                {}
-              );
-            } catch {
-              return undefined;
-            }
+            return readCurrent();
           }
         : undefined;
+
+      // Writes return the current document, which they may have changed, for edit_document.
+      const handleTool = async (name: string, args: unknown) => {
+        abort.throwIfAborted();
+        const result = await callWorkspaceTool(user, name, args);
+        const tool = workspace.tools.find((item) => item.name === name);
+        if (!editable || result.isError || tool?.readOnly) {
+          return result;
+        }
+        const current = await readCurrent();
+        return current === undefined
+          ? result
+          : { ...result, document: current };
+      };
       const turn = await runAgent(
         {
           ...(await active.resolve(user.teamId)),
@@ -761,12 +773,14 @@ router.post(
           ...(extensions.length
             ? { agentDir: getLocalAgentDir(user.id), extensions }
             : {}),
+          workspace,
         },
         abort,
         (event) => {
           stream.write(JSON.stringify({ event }) + "\n");
         },
-        handleEdit
+        handleEdit,
+        handleTool
       );
 
       abort.throwIfAborted();

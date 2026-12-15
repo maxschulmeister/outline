@@ -182,6 +182,127 @@ it("exposes edit_document, applies validated edits via onEdit and streams the tu
   expect(JSON.stringify(events)).not.toContain(input.apiKey);
 });
 
+const workspace: NonNullable<AgentInput["workspace"]> = {
+  documentId: "current-document-id",
+  instructions: "Start content with body text.",
+  tools: [
+    {
+      name: "create_document",
+      label: "Create document",
+      description: "Creates a document.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          title: { type: "string" },
+          text: { type: "string" },
+          parentDocumentId: { type: "string" },
+        },
+      },
+      readOnly: false,
+    },
+    {
+      name: "list_documents",
+      label: "List documents",
+      description: "Lists documents.",
+      inputSchema: { type: "object", properties: {} },
+      readOnly: true,
+    },
+  ],
+};
+
+it("exposes Outline tools and edits the document as their writes left it", async () => {
+  const { faux, stream } = stubProvider();
+  const edits: unknown[] = [];
+  const onTool = vi.fn(async (name: string) =>
+    name === "create_document"
+      ? {
+          text: '{"url":"/doc/intro"}',
+          isError: false,
+          document: "An old paragraph. A section someone moved here.",
+        }
+      : { text: "Not allowed.", isError: true }
+  );
+  faux.setResponses([
+    fauxAssistantMessage(
+      [
+        fauxToolCall("create_document", {
+          title: "Intro",
+          text: "Our stories.",
+          parentDocumentId: workspace.documentId,
+        }),
+        fauxToolCall("list_documents", {}),
+      ],
+      { stopReason: "toolUse" }
+    ),
+    fauxAssistantMessage(
+      [
+        fauxToolCall("edit_document", {
+          mode: "patch",
+          findText: "A section someone moved here.",
+          text: "[Intro](/doc/intro)",
+        }),
+      ],
+      { stopReason: "toolUse" }
+    ),
+    fauxAssistantMessage("Moved the intro."),
+  ]);
+
+  const result = await runSession(
+    { ...input, workspace },
+    vi.fn(),
+    async (edit) => {
+      edits.push(edit);
+    },
+    onTool
+  );
+
+  const context = stream.mock.calls[0][1];
+  expect(getCurrentTools(context.messages).map((tool) => tool.name)).toEqual([
+    "edit_document",
+    "create_document",
+    "list_documents",
+  ]);
+  expect(JSON.stringify(context)).toContain(workspace.documentId);
+  expect(JSON.stringify(context)).toContain(workspace.instructions);
+  expect(onTool).toHaveBeenCalledWith("create_document", {
+    title: "Intro",
+    text: "Our stories.",
+    parentDocumentId: workspace.documentId,
+  });
+  expect(edits).toEqual([
+    {
+      editMode: "patch",
+      findText: "A section someone moved here.",
+      text: "[Intro](/doc/intro)",
+    },
+  ]);
+  expect(
+    result.messages
+      .filter((message) => message.role === "toolResult")
+      .map((message) => [message.toolName, message.isError])
+  ).toEqual([
+    ["create_document", false],
+    ["list_documents", true],
+    ["edit_document", false],
+  ]);
+});
+
+it("offers Outline tools without edit_document on read-only documents", async () => {
+  const { faux, stream } = stubProvider();
+  faux.setResponses([fauxAssistantMessage("Ok")]);
+  await runSession(
+    { ...input, editable: false, workspace },
+    vi.fn(),
+    undefined,
+    vi.fn()
+  );
+  const context = stream.mock.calls[0][1];
+  expect(getCurrentTools(context.messages).map((tool) => tool.name)).toEqual([
+    "create_document",
+    "list_documents",
+  ]);
+});
+
 it("replays only the text of earlier turns to the model", async () => {
   const { faux, stream } = stubProvider();
   faux.setResponses([fauxAssistantMessage("Ok")]);

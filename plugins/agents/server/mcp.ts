@@ -1,13 +1,86 @@
 import {
   isCallToolResult,
   isJSONRPCResultResponse,
+  isSpecType,
+  LATEST_PROTOCOL_VERSION,
   WebStandardStreamableHTTPServerTransport,
 } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { TeamPreference, TextEditMode } from "@shared/types";
+import { Scope, TeamPreference, TextEditMode } from "@shared/types";
 import { AuthorizationError, ValidationError } from "@server/errors";
 import { createMcpServer } from "@server/mcp";
 import type { User } from "@server/models";
+import type {
+  Workspace,
+  WorkspaceTool,
+  WorkspaceToolResult,
+} from "../shared/types";
+
+/**
+ * Lists the Outline MCP tools the agent may call, with the server’s instructions.
+ *
+ * @param user - the authenticated user with their workspace loaded.
+ * @returns the tools and how to use them.
+ * @throws AuthorizationError if MCP is disabled.
+ * @throws ValidationError if the MCP server does not answer.
+ */
+export async function listWorkspaceTools(
+  user: User
+): Promise<Omit<Workspace, "documentId">> {
+  const [initialized, listed] = await Promise.all([
+    dispatch(user, workspaceScopes, "initialize", {
+      protocolVersion: LATEST_PROTOCOL_VERSION,
+      capabilities: {},
+      clientInfo: { name: "outline-agent", version: "1.0.0" },
+    }),
+    dispatch(user, workspaceScopes, "tools/list", {}),
+  ]);
+  if (
+    !isSpecType.InitializeResult(initialized) ||
+    !isSpecType.ListToolsResult(listed)
+  ) {
+    throw ValidationError("Outline tool failed");
+  }
+  const { instructions } = initialized;
+  const tools = listed.tools.map((tool): WorkspaceTool => ({
+    name: tool.name,
+    label: tool.title ?? tool.name,
+    description: tool.description ?? tool.title ?? tool.name,
+    inputSchema: tool.inputSchema,
+    readOnly: tool.annotations?.readOnlyHint ?? false,
+  }));
+  return { tools, ...(instructions ? { instructions } : {}) };
+}
+
+/**
+ * Runs an Outline MCP tool in process with the user’s permissions.
+ *
+ * @param user - the authenticated user with their workspace loaded.
+ * @param name - the requested tool name.
+ * @param args - the untrusted tool arguments, which the tool validates.
+ * @returns the tool’s text, which describes the failure when `isError` is set.
+ * @throws AuthorizationError if MCP is disabled.
+ * @throws ValidationError if the MCP server rejects the request.
+ */
+export async function callWorkspaceTool(
+  user: User,
+  name: string,
+  args: unknown
+): Promise<WorkspaceToolResult> {
+  const result = await dispatch(user, workspaceScopes, "tools/call", {
+    name,
+    arguments: args,
+  });
+  if (!isCallToolResult(result)) {
+    throw ValidationError("Outline tool failed");
+  }
+  return {
+    text: result.content
+      .map((block) => (block.type === "text" ? block.text : ""))
+      .join("\n"),
+    isError: Boolean(result.isError),
+  };
+}
 
 /**
  * Runs an Outline MCP tool in process, scoped to the current document.
@@ -28,10 +101,6 @@ export async function callDocumentTool(
   name: string,
   args: Record<string, unknown>
 ): Promise<string> {
-  if (!user.team.getPreference(TeamPreference.MCP)) {
-    throw AuthorizationError();
-  }
-
   let input: Record<string, unknown>;
   if (name === "fetch") {
     input = { resource: "document", id: documentId, limit: 100_000 };
@@ -52,9 +121,57 @@ export async function callDocumentTool(
   const scopes = [
     name === "fetch" ? "/api/documents.info" : "/api/documents.update",
   ];
-  const server = createMcpServer(user.team.url, scopes);
+  const result = await dispatch(user, scopes, "tools/call", {
+    name,
+    arguments: input,
+  });
 
-  // Dispatch directly to the SDK, without an HTTP connection or bearer token.
+  // MCP errors can contain internal exception messages, not just validation errors.
+  if (!isCallToolResult(result) || result.isError) {
+    throw ValidationError("Document tool failed");
+  }
+  const [metadata, text] = result.content.filter(
+    (block) => block.type === "text"
+  );
+  if (name === "fetch") {
+    const { nextOffset } = JSON.parse(metadata.text);
+    if (nextOffset !== undefined) {
+      throw ValidationError("This document is too long for the agent.");
+    }
+
+    // Never send workspace breadcrumbs, share links or author details to the provider.
+    return text.text;
+  }
+  return metadata.text;
+}
+
+/**
+ * Sends one JSON-RPC request to a fresh in-process Outline MCP server, without
+ * an HTTP connection or bearer token.
+ *
+ * @param user - the authenticated user with their workspace loaded.
+ * @param scopes - the scopes that select the server’s tools.
+ * @param method - the JSON-RPC method.
+ * @param params - the method’s params.
+ * @returns the JSON-RPC result.
+ * @throws AuthorizationError if MCP is disabled.
+ * @throws ValidationError if the server answers with a JSON-RPC error.
+ */
+async function dispatch(
+  user: User,
+  scopes: string[],
+  method: string,
+  params: Record<string, unknown>
+) {
+  if (!user.team.getPreference(TeamPreference.MCP)) {
+    throw AuthorizationError();
+  }
+
+  const server = createMcpServer(
+    user.team.url,
+    scopes,
+    user.team.guidanceMCP ?? undefined
+  );
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
@@ -71,40 +188,20 @@ export async function callDocumentTool(
     await server.connect(transport);
     const response = await transport.handleRequest(request, {
       authInfo: { token: "", clientId: "", scopes, extra: { user } },
-      parsedBody: {
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: { name, arguments: input },
-      },
+      parsedBody: { jsonrpc: "2.0", id: 1, method, params },
     });
     const body = await response.json();
-
-    // MCP errors can contain internal exception messages, not just validation errors.
-    if (
-      !isJSONRPCResultResponse(body) ||
-      !isCallToolResult(body.result) ||
-      body.result.isError
-    ) {
-      throw ValidationError("Document tool failed");
+    if (!isJSONRPCResultResponse(body)) {
+      throw ValidationError("Outline tool failed");
     }
-    const [metadata, text] = body.result.content.filter(
-      (block) => block.type === "text"
-    );
-    if (name === "fetch") {
-      const { nextOffset } = JSON.parse(metadata.text);
-      if (nextOffset !== undefined) {
-        throw ValidationError("This document is too long for the agent.");
-      }
-
-      // Never send workspace breadcrumbs, share links or author details to the provider.
-      return text.text;
-    }
-    return metadata.text;
+    return body.result;
   } finally {
     await server.close();
   }
 }
+
+// The agent acts with the user’s permissions, like an MCP client given every scope.
+const workspaceScopes = [Scope.Read, Scope.Write, Scope.Create];
 
 const patchSchema = z.strictObject({
   editMode: z.literal(TextEditMode.Patch).optional(),

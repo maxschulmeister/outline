@@ -10,6 +10,7 @@ import type {
   DocumentEditHandler,
   WorkerInputMessage,
   WorkerOutputMessage,
+  WorkspaceToolHandler,
 } from "./worker";
 
 /**
@@ -19,6 +20,7 @@ import type {
  * @param signal cancels the worker when the request ends.
  * @param onEvent receives the turn's session events as they arrive.
  * @param onEdit applies document edits requested by the worker in the host process.
+ * @param onTool runs Outline tools requested by the worker in the host process.
  * @returns the assistant message.
  * @throws if cancelled, timed out or the worker fails.
  */
@@ -26,7 +28,8 @@ export async function runAgent(
   input: AgentInput,
   signal: AbortSignal,
   onEvent: (event: AgentStreamEvent) => void,
-  onEdit?: DocumentEditHandler
+  onEdit?: DocumentEditHandler,
+  onTool?: WorkspaceToolHandler
 ): Promise<AgentResult> {
   signal.throwIfAborted();
   const hasLocalExtensions = Boolean(
@@ -69,6 +72,29 @@ export async function runAgent(
           } catch {
             fail();
           }
+          return;
+        }
+        if (message.type === "tool") {
+          const { callId, name, args } = message;
+          const failed = (text: string) =>
+            sendToChild({
+              type: "tool_result",
+              callId,
+              result: { text, isError: true },
+            });
+          if (!onTool) {
+            failed("Outline tools are unavailable.");
+            return;
+          }
+          void onTool(name, args).then(
+            (result) => sendToChild({ type: "tool_result", callId, result }),
+            (err) =>
+              failed(
+                err instanceof Error && err.message
+                  ? err.message
+                  : "Outline tool failed."
+              )
+          );
           return;
         }
         if (message.type === "edit") {

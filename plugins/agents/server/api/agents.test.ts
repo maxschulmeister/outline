@@ -1,4 +1,5 @@
 // @vitest-isolate true
+import { Document } from "@server/models";
 import { buildApiKey, buildDocument, buildUser } from "@server/test/factories";
 import { getTestServer } from "@server/test/support";
 import * as runner from "../runner";
@@ -236,6 +237,61 @@ describe("Private document chats", () => {
     await document.reload();
     expect(document.text).toContain("Roses are red,");
     expect(document.text).toContain("Violets are blue.");
+  });
+
+  it("moves a section into a new nested document with Outline tools", async () => {
+    const user = await buildUser();
+    const document = await buildDocument({
+      userId: user.id,
+      teamId: user.teamId,
+      text: "How our user stories work.\n\nThe stories.",
+    });
+    await server.post("/api/agents.configure", user, { body: credentials });
+    vi.spyOn(runner, "runAgent").mockImplementationOnce(
+      async (input, _signal, _onEvent, onEdit, onTool) => {
+        expect(input.workspace?.documentId).toBe(document.id);
+        expect(input.workspace?.tools.map((tool) => tool.name)).toContain(
+          "create_document"
+        );
+        const created = await onTool?.("create_document", {
+          title: "How our user stories work",
+          text: "How our user stories work.",
+          parentDocumentId: document.id,
+        });
+        expect(created).toMatchObject({
+          isError: false,
+          document: expect.stringContaining("The stories."),
+        });
+        const { url } = JSON.parse(created?.text ?? "");
+        await onEdit?.({
+          editMode: "patch",
+          findText: "How our user stories work.",
+          text: `[How our user stories work](${url})`,
+        });
+        return { messages: [assistantMessage(input, "Moved the intro.")] };
+      }
+    );
+
+    const response = await server.post("/api/agents.send", user, {
+      body: {
+        documentId: document.id,
+        provider: credentials.provider,
+        model: credentials.model,
+        prompt: "Move the intro into a separate page",
+        messageCount: 0,
+      },
+    });
+    expect(response.status).toBe(200);
+    await response.text();
+
+    const child = await Document.findOne({
+      where: { parentDocumentId: document.id },
+      rejectOnEmpty: true,
+    });
+    expect(child.text).toContain("How our user stories work.");
+    await document.reload();
+    expect(document.text).toContain(child.url);
+    expect(document.text).toContain("The stories.");
   });
 
   it("keeps selection badges in the message and titles chats from their labels", async () => {

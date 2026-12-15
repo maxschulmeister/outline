@@ -1,6 +1,81 @@
 import { TeamPreference } from "@shared/types";
+import { Document } from "@server/models";
 import { buildDocument, buildUser, buildViewer } from "@server/test/factories";
-import { callDocumentTool } from "./mcp";
+import { callDocumentTool, callWorkspaceTool, listWorkspaceTools } from "./mcp";
+
+describe("listWorkspaceTools", () => {
+  it("lists the Outline MCP tools with their schemas and instructions", async () => {
+    const user = await buildUser();
+    const { tools, instructions } = await listWorkspaceTools(user);
+    const byName = new Map(tools.map((tool) => [tool.name, tool]));
+
+    expect(byName.get("create_document")).toMatchObject({
+      label: "Create document",
+      readOnly: false,
+      inputSchema: { type: "object" },
+    });
+    expect(byName.get("list_documents")?.readOnly).toBe(true);
+    expect(byName.has("move_document")).toBe(true);
+    expect(byName.has("delete_document")).toBe(true);
+    expect(instructions).toContain("top-level heading");
+  });
+
+  it("respects the workspace MCP preference", async () => {
+    const user = await buildUser();
+    user.team.setPreference(TeamPreference.MCP, false);
+
+    await expect(listWorkspaceTools(user)).rejects.toMatchObject({
+      id: "authorization_error",
+    });
+  });
+});
+
+describe("callWorkspaceTool", () => {
+  it("creates a document under the current one as the user", async () => {
+    const user = await buildUser();
+    const parent = await buildDocument({
+      teamId: user.teamId,
+      userId: user.id,
+    });
+
+    const result = await callWorkspaceTool(user, "create_document", {
+      title: "How our user stories work",
+      text: "Each story has a goal.",
+      parentDocumentId: parent.id,
+      publish: true,
+    });
+
+    expect(result.isError).toBe(false);
+    const { id } = JSON.parse(result.text);
+    const child = await Document.findByPk(id, { rejectOnEmpty: true });
+    expect(child).toMatchObject({
+      parentDocumentId: parent.id,
+      createdById: user.id,
+      text: expect.stringContaining("Each story has a goal."),
+    });
+  });
+
+  it("returns tool errors and enforces the user’s permissions", async () => {
+    const user = await buildUser();
+    const outsider = await buildUser();
+    const document = await buildDocument({
+      teamId: user.teamId,
+      userId: user.id,
+      text: "Private.",
+    });
+
+    const result = await callWorkspaceTool(outsider, "update_document", {
+      id: document.id,
+      editMode: "replace",
+      text: "Overwritten.",
+    });
+
+    expect(result.isError).toBe(true);
+    expect(result.text).toBeTruthy();
+    await document.reload();
+    expect(document.text).toBe("Private.");
+  });
+});
 
 describe("callDocumentTool", () => {
   const patch = { findText: "original", text: "updated" };
