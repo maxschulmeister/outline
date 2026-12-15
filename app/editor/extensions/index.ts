@@ -12,6 +12,7 @@ import Keys from "~/editor/extensions/Keys";
 import MentionMenuExtension from "~/editor/extensions/MentionMenu";
 import PasteHandler from "~/editor/extensions/PasteHandler";
 import PreventTab from "~/editor/extensions/PreventTab";
+import RewritePreview from "~/editor/extensions/RewritePreview";
 import SelectionToolbarExtension from "~/editor/extensions/SelectionToolbar";
 import SmartText from "~/editor/extensions/SmartText";
 import TableFilterExtension from "~/editor/extensions/TableFilter";
@@ -30,6 +31,7 @@ export const withUIExtensions = (nodes: Nodes) => [
   FindAndReplaceExtension,
   HoverPreviewsExtension,
   SelectionToolbarExtension,
+  RewritePreview,
   TableFilterExtension,
   CommentGutterExtension,
   DiagramsExtension,

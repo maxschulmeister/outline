@@ -12,6 +12,17 @@ export class EditorStyleHelper {
   /** Corner radius of images and videos when selected */
   static readonly mediaSelectedRadius = "8px";
 
+  // Rewrites
+
+  /** A rewrite shown after the passage it would replace */
+  static readonly rewrite = "rewrite";
+
+  /** A passage that is dimmed while its rewrite is shown */
+  static readonly rewriteRemoved = "rewrite-removed";
+
+  /** A passage that is waiting for its rewrite */
+  static readonly rewriteOriginal = "rewrite-original";
+
   // Images
 
   static readonly imageHandle = "image-handle";

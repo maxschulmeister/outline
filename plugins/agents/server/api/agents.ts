@@ -72,6 +72,7 @@ import {
   removePiExtension,
 } from "../piExtensions";
 import { getPiCatalog } from "../piCatalog";
+import type { PiAssistantMessage } from "@assistant-ui/react-pi";
 import { ProviderLimitError } from "../errors";
 import { runAgent } from "../runner";
 import {
@@ -683,25 +684,8 @@ router.post(
     ]);
     const workspace = { ...tools, documentId: document.id };
     const signal = getClientAbortSignal(ctx.res);
-    const stream = new PassThrough();
-
-    const selfHosted = !env.isCloudHosted;
-    const extensions = selfHosted
-      ? [...getWorkspacePiExtensions(user.teamId)]
-      : [];
-    if (selfHosted && connection.provider === "antigravity") {
-      const antigravityExt = antigravityExtensionPath(user.teamId);
-      if (antigravityExt && !extensions.includes(antigravityExt)) {
-        extensions.push(antigravityExt);
-      }
-    }
-
-    // A provider can take longer than the default socket timeout to start streaming.
-    ctx.res.setTimeout(extensions.length ? 190_000 : 130_000);
-    ctx.set("Cache-Control", "no-store");
-    ctx.set("X-Accel-Buffering", "no");
-    ctx.type = "application/x-ndjson";
-    ctx.body = stream;
+    const extensions = piExtensionsFor(user, connection.provider);
+    const stream = streamResponse(ctx, extensions);
 
     void AgentChat.exclusive(user, async (lockSignal) => {
       const abort = AbortSignal.any([signal, lockSignal]);
@@ -815,21 +799,72 @@ router.post(
       (chat) => stream.end(JSON.stringify({ chat }) + "\n"),
       (err) => {
         if (!signal.aborted) {
-          const userMessage =
-            err instanceof ModelChangedError ||
-            err instanceof ChatGPTReconnectError ||
-            err instanceof ClaudeReconnectError ||
-            err instanceof AntigravityReconnectError ||
-            err instanceof ProviderLimitError
-              ? err.message
-              : undefined;
-          stream.end(
-            JSON.stringify({
-              error:
-                userMessage ??
-                "Could not finish the response. Check your provider settings and try again.",
-            }) + "\n"
-          );
+          stream.end(JSON.stringify({ error: userMessage(err) }) + "\n");
+        }
+      }
+    );
+  }
+);
+
+router.post(
+  "agents.rewrite",
+  session,
+  limit,
+  validate(schema.rewrite),
+  async (ctx: Context<z.infer<typeof schema.rewrite>>) => {
+    const { user } = ctx.auth;
+    const { documentId, text, before, after, instruction } = ctx.input.body;
+    const document = await readDocument(user, documentId);
+    const connection = await AgentCredential.findOne({
+      where: { userId: user.id },
+      order: [["updatedAt", "DESC"]],
+    });
+    if (!connection) {
+      throw ValidationError("Connect a provider in settings first.");
+    }
+    const markdown = await callDocumentTool(
+      user,
+      document.id,
+      false,
+      "fetch",
+      {}
+    );
+    const signal = getClientAbortSignal(ctx.res);
+    const extensions = piExtensionsFor(user, connection.provider);
+    const stream = streamResponse(ctx, extensions);
+
+    void (async () => {
+      const turn = await runAgent(
+        {
+          ...(await connection.resolve(user.teamId)),
+          model: connection.model,
+          document: markdown,
+          history: [],
+          prompt: rewritePrompt({ text, before, after, instruction }),
+          editable: false,
+          ...(extensions.length
+            ? { agentDir: getLocalAgentDir(user.id), extensions }
+            : {}),
+        },
+        signal,
+        (event) => {
+          if (
+            event.type === "message_update" &&
+            event.message.role === "assistant"
+          ) {
+            stream.write(
+              JSON.stringify({ text: assistantText(event.message) }) + "\n"
+            );
+          }
+        }
+      );
+      const answer = turn.messages.at(-1);
+      return answer?.role === "assistant" ? assistantText(answer) : "";
+    })().then(
+      (rewrite) => stream.end(JSON.stringify({ done: rewrite }) + "\n"),
+      (err) => {
+        if (!signal.aborted) {
+          stream.end(JSON.stringify({ error: userMessage(err) }) + "\n");
         }
       }
     );
@@ -837,6 +872,107 @@ router.post(
 );
 
 export default router;
+
+/**
+ * Returns the Pi extensions that a turn of the user's provider loads.
+ *
+ * @param user the user.
+ * @param provider the provider of the turn.
+ * @returns the paths of the extensions.
+ */
+function piExtensionsFor(user: User, provider: string) {
+  if (env.isCloudHosted) {
+    return [];
+  }
+  const extensions = [...getWorkspacePiExtensions(user.teamId)];
+  if (provider === "antigravity") {
+    const antigravityExt = antigravityExtensionPath(user.teamId);
+    if (antigravityExt && !extensions.includes(antigravityExt)) {
+      extensions.push(antigravityExt);
+    }
+  }
+  return extensions;
+}
+
+/**
+ * Returns the message to show for a failed turn. Errors of the provider are
+ * not shown, they can hold credentials.
+ *
+ * @param err the error of the turn.
+ * @returns the message.
+ */
+function userMessage(err: unknown) {
+  return err instanceof ModelChangedError ||
+    err instanceof ChatGPTReconnectError ||
+    err instanceof ClaudeReconnectError ||
+    err instanceof AntigravityReconnectError ||
+    err instanceof ProviderLimitError
+    ? err.message
+    : "Could not finish the response. Check your provider settings and try again.";
+}
+
+/**
+ * Returns the prompt that asks the model to rewrite a passage of the document.
+ *
+ * @param options the passage in Markdown, the text around it in its blocks,
+ * and how to rewrite it.
+ * @returns the prompt.
+ */
+function rewritePrompt({
+  text,
+  before = "",
+  after = "",
+  instruction,
+}: {
+  text: string;
+  before?: string;
+  after?: string;
+  instruction: string;
+}) {
+  return [
+    `Rewrite the passage below. ${instruction}`,
+    "The passage is a selection and can start or end in the middle of a sentence. Rewrite only its words: the text around it stays as it is, so the new passage must fit between them. Do not complete it.",
+    "Reply with only the new passage in Markdown, without comments, quotes or code fences. Do not edit the document.",
+    "",
+    `<before>${before}</before>`,
+    "<passage>",
+    text,
+    "</passage>",
+    `<after>${after}</after>`,
+  ].join("\n");
+}
+
+/**
+ * Returns the text of an assistant message.
+ *
+ * @param message the message.
+ * @returns the text, without leading and trailing whitespace.
+ */
+function assistantText(message: PiAssistantMessage) {
+  return message.content
+    .map((part) => (part.type === "text" ? part.text : ""))
+    .join("")
+    .trim();
+}
+
+/**
+ * Makes the response a stream of JSON lines, for a turn of the model.
+ *
+ * @param ctx the request context.
+ * @param extensions the Pi extensions that the turn loads.
+ * @returns the stream to write the lines to.
+ */
+function streamResponse(ctx: Context<unknown>, extensions: string[]) {
+  const stream = new PassThrough();
+
+  // A provider can take longer than the default socket timeout to start streaming.
+  ctx.res.setTimeout(extensions.length ? 190_000 : 130_000);
+  ctx.set("Cache-Control", "no-store");
+  ctx.set("X-Accel-Buffering", "no");
+  ctx.type = "application/x-ndjson";
+  ctx.body = stream;
+  return stream;
+}
 
 class ModelChangedError extends Error {
   constructor() {

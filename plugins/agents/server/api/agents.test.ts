@@ -3,6 +3,7 @@ import { Document } from "@server/models";
 import { buildApiKey, buildDocument, buildUser } from "@server/test/factories";
 import { getTestServer } from "@server/test/support";
 import * as runner from "../runner";
+import { ProviderLimitError } from "../errors";
 import { AgentChat } from "../AgentChat";
 import { AgentCredential } from "../AgentCredential";
 import type { Chat } from "../../shared/types";
@@ -504,6 +505,90 @@ describe("Agent threads", () => {
       "user",
       "assistant",
     ]);
+  });
+});
+
+describe("Rewrites", () => {
+  it("streams the rewrite of a passage without editing the document", async () => {
+    const user = await buildUser();
+    const document = await buildDocument({
+      userId: user.id,
+      teamId: user.teamId,
+      text: "Teh first paragraph.",
+    });
+    await server.post("/api/agents.configure", user, { body: credentials });
+    const run = vi
+      .spyOn(runner, "runAgent")
+      .mockImplementationOnce(async (input, _signal, onEvent, onEdit) => {
+        expect(onEdit).toBeUndefined();
+        onEvent({
+          type: "message_update",
+          message: assistantMessage(input, "The first"),
+        });
+        return {
+          messages: [assistantMessage(input, "The first paragraph.")],
+        };
+      });
+
+    const response = await server.post("/api/agents.rewrite", user, {
+      body: {
+        documentId: document.id,
+        text: "Teh first",
+        before: "Intro: ",
+        after: " paragraph.",
+        instruction: "Fix the spelling.",
+      },
+    });
+    expect(response.status).toBe(200);
+    const lines = (await response.text())
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    expect(lines).toEqual([
+      { text: "The first" },
+      { done: "The first paragraph." },
+    ]);
+    const [input] = run.mock.calls[0];
+    expect(input).toMatchObject({ editable: false, history: [] });
+    expect(input.prompt).toContain("Fix the spelling.");
+    expect(input.prompt).toContain("<passage>\nTeh first\n</passage>");
+    expect(input.prompt).toContain("Intro: ");
+    expect(input.prompt).toContain(" paragraph.");
+    // A selection can end mid-sentence, the model must not complete it.
+    expect(input.prompt).toContain("Do not complete it");
+
+    await document.reload();
+    expect(document.text).toContain("Teh first paragraph.");
+  });
+
+  it("names a reached usage limit", async () => {
+    const user = await buildUser();
+    const document = await buildDocument({
+      userId: user.id,
+      teamId: user.teamId,
+    });
+    await server.post("/api/agents.configure", user, { body: credentials });
+    vi.spyOn(runner, "runAgent").mockRejectedValueOnce(
+      new ProviderLimitError(5)
+    );
+    const response = await server.post("/api/agents.rewrite", user, {
+      body: { documentId: document.id, text: "Hi", instruction: "Shorten." },
+    });
+    expect(JSON.parse((await response.text()).trim())).toEqual({
+      error: new ProviderLimitError(5).message,
+    });
+  });
+
+  it("does not rewrite passages of documents the user cannot read", async () => {
+    const user = await buildUser();
+    const document = await buildDocument();
+    await server.post("/api/agents.configure", user, { body: credentials });
+    const run = vi.spyOn(runner, "runAgent");
+    const response = await server.post("/api/agents.rewrite", user, {
+      body: { documentId: document.id, text: "Hi", instruction: "Shorten." },
+    });
+    expect(response.status).toBe(403);
+    expect(run).not.toHaveBeenCalled();
   });
 });
 

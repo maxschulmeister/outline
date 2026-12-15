@@ -1183,6 +1183,28 @@ th .image .${EditorStyleHelper.imageWrapper} img {
   display: none !important;
 }
 
+.${EditorStyleHelper.rewriteRemoved},
+.${EditorStyleHelper.rewriteRemoved} * {
+  color: ${props.theme.textTertiary};
+}
+
+// A rewrite and the passage that waits for it are tinted in the accent color,
+// as they are not in the document yet.
+.${EditorStyleHelper.rewrite},
+.${EditorStyleHelper.rewriteOriginal} {
+  background: ${transparentize(0.9, props.theme.accent)};
+  border-radius: 4px;
+}
+
+.${EditorStyleHelper.rewrite},
+.${EditorStyleHelper.rewrite} * {
+  color: ${props.theme.accent};
+}
+
+span.${EditorStyleHelper.rewrite} {
+  margin-inline-start: 4px;
+}
+
 .image-icon {
   display: inline-block;
   text-align: initial;

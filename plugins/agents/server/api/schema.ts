@@ -81,6 +81,16 @@ export const send = BaseSchema.extend({
   }),
 });
 
+export const rewrite = BaseSchema.extend({
+  body: z.strictObject({
+    documentId: z.uuid(),
+    text: z.string().trim().min(1).max(20_000),
+    before: z.string().max(2_000).optional(),
+    after: z.string().max(2_000).optional(),
+    instruction: z.string().trim().min(1).max(2_000),
+  }),
+});
+
 export const configure = BaseSchema.extend({
   body: z.union([
     z.strictObject({ provider: providerId, disconnect: z.literal(true) }),
