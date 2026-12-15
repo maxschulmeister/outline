@@ -37,6 +37,8 @@ export interface ChatExtras {
   canUndo: boolean;
   /** An edit that waits for approval, from chats of earlier versions. */
   patch?: Chat["patch"];
+  /** How many suggestions the last turn made to the document. */
+  suggestionCount?: number;
   /** A prompt that did not get an answer, to put back into the composer. */
   returnedPrompt?: string;
 }
@@ -103,6 +105,12 @@ interface Run {
 
 /** The storage key of the preferred reasoning level. */
 export const thinkingLevelKey = "agents-thinking-level";
+
+/** How the agent changes documents: as suggestions, or directly. */
+export type EditMode = "suggest" | "edit";
+
+/** The storage key of the preferred edit mode. */
+export const editModeKey = "agents-edit-mode";
 
 /**
  * Creates the client that connects assistant-ui's Pi runtime to the agents
@@ -235,6 +243,7 @@ export function createAgentClient(): AgentClient {
       ...extras.get(chat.id),
       canUndo: !!chat.canUndo,
       patch: chat.patch,
+      suggestionCount: chat.suggestionCount,
     });
     notifyStore();
   };
@@ -463,6 +472,7 @@ export function createAgentClient(): AgentClient {
             ...(thinkingLevel ? { thinkingLevel } : {}),
             prompt: input.content,
             messageCount: chat.messages.length,
+            suggest: Storage.get(editModeKey) !== "edit",
           }),
           signal: controller.signal,
         });

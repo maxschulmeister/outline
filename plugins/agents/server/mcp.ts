@@ -58,6 +58,7 @@ export async function listWorkspaceTools(
  * @param user - the authenticated user with their workspace loaded.
  * @param name - the requested tool name.
  * @param args - the untrusted tool arguments, which the tool validates.
+ * @param options - how the agent edits, and its name.
  * @returns the tool’s text, which describes the failure when `isError` is set.
  * @throws AuthorizationError if MCP is disabled.
  * @throws ValidationError if the MCP server rejects the request.
@@ -65,12 +66,24 @@ export async function listWorkspaceTools(
 export async function callWorkspaceTool(
   user: User,
   name: string,
-  args: unknown
+  args: unknown,
+  options: AgentOptions = {}
 ): Promise<WorkspaceToolResult> {
-  const result = await dispatch(user, workspaceScopes, "tools/call", {
-    name,
-    arguments: args,
-  });
+  // In suggest mode, changes to the text of any document are suggestions.
+  const input =
+    options.suggest &&
+    name === "update_document" &&
+    isRecord(args) &&
+    args.text !== undefined
+      ? { ...args, suggest: true }
+      : args;
+  const result = await dispatch(
+    user,
+    workspaceScopes,
+    "tools/call",
+    { name, arguments: input },
+    options.agentName
+  );
   if (!isCallToolResult(result)) {
     throw ValidationError("Outline tool failed");
   }
@@ -90,6 +103,7 @@ export async function callWorkspaceTool(
  * @param editable - whether the agent may request a patch.
  * @param name - the requested tool name.
  * @param args - the untrusted tool arguments.
+ * @param options - how the agent edits, and its name.
  * @returns the document Markdown or the result of the edit.
  * @throws AuthorizationError if MCP or the requested tool is disabled.
  * @throws ValidationError if the patch is invalid or the tool fails.
@@ -99,7 +113,8 @@ export async function callDocumentTool(
   documentId: string,
   editable: boolean,
   name: string,
-  args: Record<string, unknown>
+  args: Record<string, unknown>,
+  options: AgentOptions = {}
 ): Promise<string> {
   let input: Record<string, unknown>;
   if (name === "fetch") {
@@ -113,6 +128,7 @@ export async function callDocumentTool(
       ...parsed.data,
       editMode: parsed.data.editMode ?? TextEditMode.Patch,
       id: documentId,
+      ...(options.suggest ? { suggest: true } : {}),
     };
   } else {
     throw AuthorizationError();
@@ -121,10 +137,13 @@ export async function callDocumentTool(
   const scopes = [
     name === "fetch" ? "/api/documents.info" : "/api/documents.update",
   ];
-  const result = await dispatch(user, scopes, "tools/call", {
-    name,
-    arguments: input,
-  });
+  const result = await dispatch(
+    user,
+    scopes,
+    "tools/call",
+    { name, arguments: input },
+    options.agentName
+  );
 
   // MCP errors can contain internal exception messages, not just validation errors.
   if (!isCallToolResult(result) || result.isError) {
@@ -153,6 +172,7 @@ export async function callDocumentTool(
  * @param scopes - the scopes that select the server’s tools.
  * @param method - the JSON-RPC method.
  * @param params - the method’s params.
+ * @param agentName - the name of the agent, shown with its suggestions.
  * @returns the JSON-RPC result.
  * @throws AuthorizationError if MCP is disabled.
  * @throws ValidationError if the server answers with a JSON-RPC error.
@@ -161,7 +181,8 @@ async function dispatch(
   user: User,
   scopes: string[],
   method: string,
-  params: Record<string, unknown>
+  params: Record<string, unknown>,
+  agentName?: string
 ) {
   if (!user.team.getPreference(TeamPreference.MCP)) {
     throw AuthorizationError();
@@ -187,7 +208,7 @@ async function dispatch(
   try {
     await server.connect(transport);
     const response = await transport.handleRequest(request, {
-      authInfo: { token: "", clientId: "", scopes, extra: { user } },
+      authInfo: { token: "", clientId: "", scopes, extra: { user, agentName } },
       parsedBody: { jsonrpc: "2.0", id: 1, method, params },
     });
     const body = await response.json();
@@ -198,6 +219,24 @@ async function dispatch(
   } finally {
     await server.close();
   }
+}
+
+/** How the agent edits documents, and the name its suggestions show. */
+interface AgentOptions {
+  /** Whether changes to documents are suggested, not applied. */
+  suggest?: boolean;
+  /** The name of the agent, shown with its suggestions. */
+  agentName?: string;
+}
+
+/**
+ * Returns whether a value is a plain object.
+ *
+ * @param value - the value.
+ * @returns true for objects that are not arrays.
+ */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 // The agent acts with the user’s permissions, like an MCP client given every scope.

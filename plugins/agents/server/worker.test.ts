@@ -211,6 +211,49 @@ const workspace: NonNullable<AgentInput["workspace"]> = {
   ],
 };
 
+it("suggests edits and leaves text with a pending suggestion alone", async () => {
+  const { faux, stream } = stubProvider();
+  const edits: unknown[] = [];
+  faux.setResponses([
+    fauxAssistantMessage(
+      [
+        fauxToolCall("edit_document", {
+          mode: "patch",
+          findText: "{++blue++}",
+          text: "teal",
+        }),
+        fauxToolCall("edit_document", {
+          mode: "patch",
+          findText: "red",
+          text: "pink",
+        }),
+      ],
+      { stopReason: "toolUse" }
+    ),
+    fauxAssistantMessage([fauxText("Suggested a change.")]),
+  ]);
+
+  await runSession(
+    {
+      ...input,
+      suggest: true,
+      document: "Roses are red. Violets are {--purple--}{++blue++}.",
+    },
+    () => undefined,
+    async (edit) => {
+      edits.push(edit);
+    }
+  );
+
+  expect(JSON.stringify(stream.mock.calls[0][1])).toContain(
+    "suggestions the user reviews"
+  );
+  expect(JSON.stringify(stream.mock.calls[1][1])).toContain(
+    "pending suggestion"
+  );
+  expect(edits).toEqual([{ editMode: "patch", findText: "red", text: "pink" }]);
+});
+
 it("exposes Outline tools and edits the document as their writes left it", async () => {
   const { faux, stream } = stubProvider();
   const edits: unknown[] = [];

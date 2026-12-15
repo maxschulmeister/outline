@@ -78,6 +78,7 @@ import { runAgent } from "../runner";
 import {
   isOAuthProvider,
   maxChatTurns,
+  providerLabel,
   type AgentMessage,
   type AgentSettings,
   type DocumentEdit,
@@ -649,7 +650,7 @@ router.post(
   validate(schema.send),
   async (ctx: Context<z.infer<typeof schema.send>>) => {
     const { user } = ctx.auth;
-    const { id, documentId, prompt, messageCount, thinkingLevel } =
+    const { id, documentId, prompt, messageCount, thinkingLevel, suggest } =
       ctx.input.body;
     const document = await readDocument(user, documentId);
     const connection = await AgentCredential.findOne({
@@ -711,11 +712,31 @@ router.post(
           () => undefined
         );
 
+      // Suggestions show the agent's name, and are reviewed in the document
+      // rather than undone.
+      const agentOptions = {
+        suggest: !!suggest,
+        agentName: providerLabel(active.provider),
+      };
+      let suggestionCount = 0;
+
       // Keep the content from before the turn's first edit, so the turn can be undone.
       let undo: UndoSnapshot | undefined;
       const handleEdit = editable
         ? async (edit: DocumentEdit) => {
             abort.throwIfAborted();
+            if (suggest) {
+              await callDocumentTool(
+                user,
+                document.id,
+                true,
+                "update_document",
+                edit,
+                agentOptions
+              );
+              suggestionCount++;
+              return readCurrent();
+            }
             const before =
               undo?.content ?? (await readDocumentContent(document.id));
             await callDocumentTool(
@@ -736,7 +757,7 @@ router.post(
       // Writes return the current document, which they may have changed, for edit_document.
       const handleTool = async (name: string, args: unknown) => {
         abort.throwIfAborted();
-        const result = await callWorkspaceTool(user, name, args);
+        const result = await callWorkspaceTool(user, name, args, agentOptions);
         const tool = workspace.tools.find((item) => item.name === name);
         if (!editable || result.isError || tool?.readOnly) {
           return result;
@@ -754,6 +775,7 @@ router.post(
           history: modelHistory(messages),
           prompt,
           editable,
+          suggest: editable && !!suggest,
           ...(thinkingLevel ? { thinkingLevel } : {}),
           ...(extensions.length
             ? { agentDir: getLocalAgentDir(user.id), extensions }
@@ -782,6 +804,7 @@ router.post(
             ? { ...turn.patch, lastRevision: document.revisionCount }
             : undefined,
         undo,
+        ...(suggestionCount ? { suggestionCount } : {}),
       };
       const chat = existing
         ? await existing.update({

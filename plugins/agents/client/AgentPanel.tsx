@@ -44,7 +44,12 @@ import {
   getConnectedModelGroups,
   getModelThinkingLevels,
 } from "./models";
-import { thinkingLevelKey, useAgentClient } from "./piClient";
+import {
+  editModeKey,
+  thinkingLevelKey,
+  useAgentClient,
+  type EditMode,
+} from "./piClient";
 import {
   MessageText,
   SelectionBadge,
@@ -272,6 +277,17 @@ function ModelControls() {
   const [failedChanges, setFailedChanges] = useState(0);
   const [preferredThinking, setPreferredThinking] =
     usePersistedState<ThinkingLevel>(thinkingLevelKey, "medium");
+  const [editMode, setEditMode] = usePersistedState<EditMode>(
+    editModeKey,
+    "suggest"
+  );
+  const editModeOptions = useMemo(
+    () => [
+      { type: "item" as const, value: "suggest", label: t("Suggest edits") },
+      { type: "item" as const, value: "edit", label: t("Edit directly") },
+    ],
+    [t]
+  );
 
   const modelOptions = useMemo(
     () =>
@@ -357,6 +373,18 @@ function ModelControls() {
           nude
         />
       )}
+      <InputSelect
+        className={compactSelect}
+        label={t("Edits")}
+        labelHidden
+        aria-label={t("Edits")}
+        options={editModeOptions}
+        disabled={busy || running}
+        value={editMode}
+        onChange={(value) => setEditMode(value === "edit" ? "edit" : "suggest")}
+        short
+        nude
+      />
       {thinkingOptions.length > 0 && activeThinking && (
         <InputSelect
           className={compactSelect}
@@ -431,6 +459,8 @@ function Footer() {
   const extras = useSyncExternalStore(agentClient.subscribeStore, () =>
     chatId ? agentClient.getExtras(chatId) : undefined
   );
+  const { ui } = useStores();
+  const { pane } = useSplitView();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -475,6 +505,22 @@ function Footer() {
             onClick={() => act(agentClient.undo)}
           >
             {t("Undo")}
+          </Button>
+        </div>
+      )}
+      {!running && !!extras?.suggestionCount && (
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-muted-foreground">
+            {t("The agent made {{ count }} suggestion.", {
+              count: extras.suggestionCount,
+            })}
+          </span>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => ui.setRightSidebar("comments", pane)}
+          >
+            {t("Review")}
           </Button>
         </div>
       )}

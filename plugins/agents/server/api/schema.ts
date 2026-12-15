@@ -78,6 +78,7 @@ export const send = BaseSchema.extend({
     thinkingLevel: z.enum(THINKING_LEVELS).optional(),
     prompt: z.string().trim().min(1).max(20_000),
     messageCount,
+    suggest: z.boolean().optional(),
   }),
 });
 

@@ -131,6 +131,8 @@ export interface AgentInput {
   history: AgentMessage[];
   prompt: string;
   editable: boolean;
+  /** Whether edits are suggested for the user to review, not applied. */
+  suggest?: boolean;
   thinkingLevel?: ThinkingLevel;
   agentDir?: string;
   extensions?: string[];
@@ -224,6 +226,8 @@ export interface Chat extends ChatSummary {
   patch?: NonNullable<AgentResult["patch"]> & { lastRevision: number };
   /** Whether the edits made in the last turn can be undone. */
   canUndo?: boolean;
+  /** How many suggestions the last turn made to the document. */
+  suggestionCount?: number;
 }
 
 /**

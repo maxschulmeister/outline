@@ -1,5 +1,6 @@
 // @vitest-isolate true
-import { Document } from "@server/models";
+import { CommentKind } from "@shared/types";
+import { Comment, Document } from "@server/models";
 import { buildApiKey, buildDocument, buildUser } from "@server/test/factories";
 import { getTestServer } from "@server/test/support";
 import * as runner from "../runner";
@@ -293,6 +294,74 @@ describe("Private document chats", () => {
     await document.reload();
     expect(document.text).toContain(child.url);
     expect(document.text).toContain("The stories.");
+  });
+
+  it("suggests the agent’s edits for review in suggest mode", async () => {
+    const user = await buildUser();
+    const document = await buildDocument({
+      userId: user.id,
+      teamId: user.teamId,
+      text: "Roses are red.\n\nViolets are purple.",
+    });
+    const other = await buildDocument({
+      userId: user.id,
+      teamId: user.teamId,
+      collectionId: document.collectionId,
+      text: "Sugar is salty.",
+    });
+    await server.post("/api/agents.configure", user, { body: credentials });
+    vi.spyOn(runner, "runAgent").mockImplementationOnce(
+      async (input, _signal, _onEvent, onEdit, onTool) => {
+        expect(input.suggest).toBe(true);
+        const current = await onEdit?.({
+          editMode: "patch",
+          findText: "purple",
+          text: "blue",
+        });
+        expect(current).toContain("Violets are {--purple--}{++blue++}.");
+
+        // Changes to other documents are suggested as well.
+        const updated = await onTool?.("update_document", {
+          id: other.id,
+          editMode: "patch",
+          findText: "salty",
+          text: "sweet",
+        });
+        expect(updated?.isError).toBe(false);
+        return { messages: [assistantMessage(input, "Suggested fixes.")] };
+      }
+    );
+
+    const response = await server.post("/api/agents.send", user, {
+      body: {
+        documentId: document.id,
+        provider: credentials.provider,
+        model: credentials.model,
+        prompt: "Fix the colors",
+        messageCount: 0,
+        suggest: true,
+      },
+    });
+    expect(response.status).toBe(200);
+    const lines = (await response.text()).trim().split("\n");
+    const { chat } = JSON.parse(lines[lines.length - 1]);
+    expect(chat.suggestionCount).toBe(1);
+    expect(chat.canUndo).toBe(false);
+
+    await Promise.all([document.reload(), other.reload()]);
+    expect(document.text).toContain("Violets are purple.");
+    expect(other.text).toEqual("Sugar is salty.");
+    const comments = await Comment.findAll({
+      where: { documentId: [document.id, other.id] },
+    });
+    expect(comments.map((comment) => comment.kind)).toEqual([
+      CommentKind.Suggestion,
+      CommentKind.Suggestion,
+    ]);
+    expect(comments.map((comment) => comment.agentName)).toEqual([
+      "OpenAI",
+      "OpenAI",
+    ]);
   });
 
   it("keeps selection badges in the message and titles chats from their labels", async () => {

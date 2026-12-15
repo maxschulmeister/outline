@@ -14,7 +14,10 @@ import type { Chat } from "../shared/types";
 import type { UndoSnapshot } from "./undo";
 
 /** The stored conversation, including data never sent to the client. */
-export type ChatContent = Pick<Chat, "messages" | "patch"> & {
+export type ChatContent = Pick<
+  Chat,
+  "messages" | "patch" | "suggestionCount"
+> & {
   undo?: UndoSnapshot;
 };
 
