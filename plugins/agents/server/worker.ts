@@ -413,7 +413,7 @@ function toAgentMessage(
                   type: "toolCall",
                   id: part.id,
                   name: part.name,
-                  arguments: part.arguments,
+                  arguments: shortenStrings(part.arguments),
                 },
               ];
           }
@@ -477,6 +477,29 @@ function stopReason(reason: StopReason): PiStopReason {
 
 function truncate(text: string, max: number) {
   return text.length > max ? `${text.slice(0, max)}…` : text;
+}
+
+/**
+ * Shortens the strings in stored tool call arguments, which are only shown,
+ * like thinking and tool output; the document holds what an edit wrote.
+ *
+ * @param value the arguments, or a value inside them.
+ * @returns the value with every string at most `maxStoredText` long.
+ */
+function shortenStrings<T>(value: T): T;
+function shortenStrings(value: unknown): unknown {
+  if (typeof value === "string") {
+    return truncate(value, maxStoredText);
+  }
+  if (Array.isArray(value)) {
+    return value.map(shortenStrings);
+  }
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, shortenStrings(item)])
+    );
+  }
+  return value;
 }
 
 /**

@@ -338,6 +338,33 @@ it("sends the edit tool as an additional tool for ChatGPT plan requests", async 
   );
 });
 
+it("stores long tool call arguments shortened, and applies them in full", async () => {
+  const { faux } = stubProvider();
+  const text = "a".repeat(40_000);
+  faux.setResponses([
+    fauxAssistantMessage(
+      [fauxToolCall("edit_document", { mode: "append", text })],
+      {
+        stopReason: "toolUse",
+      }
+    ),
+    fauxAssistantMessage("Added the section."),
+  ]);
+  const edits: { text: string }[] = [];
+  const result = await runSession(input, vi.fn(), async (edit) => {
+    edits.push(edit);
+  });
+  expect(edits[0].text).toContain(text);
+  const call = result.messages
+    .flatMap((message) => (message.role === "assistant" ? message.content : []))
+    .find((part) => part.type === "toolCall");
+  assert(call?.type === "toolCall");
+  expect(call.arguments).toEqual({
+    mode: "append",
+    text: `${"a".repeat(16 * 1024)}…`,
+  });
+});
+
 it("does not return provider failures or their credentials", async () => {
   const { faux } = stubProvider();
   faux.setResponses([
