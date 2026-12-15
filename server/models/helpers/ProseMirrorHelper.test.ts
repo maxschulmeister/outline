@@ -127,6 +127,8 @@ describe("ProsemirrorHelper", () => {
         comment: { id: "comment-id", userId: "user-id" },
         embed: { href: "https://example.com" },
         mention: { label: "Label", modelId: "model-id" },
+        suggestion_deletion: { id: "suggestion-id" },
+        suggestion_insertion: { id: "suggestion-id" },
       };
       const nodes = Object.values(schema.nodes)
         .filter((type) => type !== schema.topNodeType)

@@ -420,6 +420,7 @@ describe("Agents", () => {
       provider: settings.provider,
       model: settings.model,
       messageCount: 0,
+      suggest: true,
     });
     expect(container.textContent).toContain("Edit");
     const bytes = new TextEncoder().encode(
@@ -663,6 +664,7 @@ describe("Agents", () => {
       provider: settings.provider,
       prompt: "Continue",
       model: settings.model,
+      suggest: true,
     });
     expect(container.textContent).toContain("Start a new chat.");
 
@@ -1198,6 +1200,35 @@ describe("Agents", () => {
     ).toContain("GPT-6.1-Sol");
   });
 
+  it("suggests edits by default, and edits directly once chosen", async () => {
+    document.cookie = "csrfToken=token";
+    api({}, { "/agents.settings": () => ({ data: settings }) });
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(`${JSON.stringify({ chat })}\n`, { status: 200 })
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await render();
+    const trigger = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Edits"]'
+    );
+    if (!trigger) {
+      throw new Error("Missing edit mode selector");
+    }
+    expect(trigger.textContent).toContain("Suggest edits");
+
+    await selectRadixOption(trigger, "Edit directly");
+    type("Fix it");
+    await click("Send");
+
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({
+      prompt: "Fix it",
+      suggest: false,
+    });
+  });
+
   it("selects reasoning level inline and sends it with the prompt", async () => {
     document.cookie = "csrfToken=token";
     const initial = {
@@ -1259,6 +1290,7 @@ describe("Agents", () => {
       provider: "chatgpt",
       model: "gpt-6.1-sol",
       thinkingLevel: "xhigh",
+      suggest: true,
       messageCount: 0,
     });
 
