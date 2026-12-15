@@ -12,6 +12,10 @@ import {
 } from "@shared/editor/nodes";
 import CodeBlock from "@shared/editor/nodes/CodeBlock";
 import CodeFence from "@shared/editor/nodes/CodeFence";
+import {
+  SuggestionDeletion,
+  SuggestionInsertion,
+} from "@shared/editor/marks/Suggestion";
 import Mention from "@shared/editor/nodes/Mention";
 import mentionRules from "./rules/mentions";
 
@@ -62,7 +66,15 @@ for (const extension of basicExtensionManager.extensions) {
   extension.bindEditor(stubEditor(basicSchema));
 }
 
-const commentExtensions = [...basicExtensions, CodeBlock, CodeFence, Mention];
+// Suggestions describe their change in the comment, with suggestion marks.
+const commentExtensions = [
+  ...basicExtensions,
+  CodeBlock,
+  CodeFence,
+  Mention,
+  SuggestionInsertion,
+  SuggestionDeletion,
+];
 export const commentExtensionManager = new ExtensionManager(commentExtensions);
 
 export const commentSchema = new Schema({

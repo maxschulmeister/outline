@@ -34,6 +34,8 @@ export default function present(
     createdAt: comment.createdAt,
     updatedAt: comment.updatedAt,
     reactions: comment.reactions ?? [],
+    kind: comment.kind,
+    agentName: comment.agentName,
     anchorText,
   };
 }

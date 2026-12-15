@@ -28,6 +28,7 @@ import {
   buildAPIContext,
   buildSiblingIndexMap,
   getActorFromContext,
+  getAgentName,
   getBreadcrumbsForDocuments,
   getDocumentBreadcrumb,
   getPublicShareUrlForDocument,
@@ -58,7 +59,11 @@ export function presentDocument(
     includeCommentCount?: boolean;
   } = {}
 ) {
-  return presentDocumentBase(undefined, document, options);
+  // Agents read pending suggestions, so they do not suggest them again.
+  return presentDocumentBase(undefined, document, {
+    ...options,
+    includeSuggestions: true,
+  });
 }
 
 /**
@@ -741,6 +746,12 @@ export function documentTools(server: McpServer, scopes: string[]) {
             .describe(
               "Set to true to return the full resulting document content in the response, for example to verify a patch. Defaults to false."
             ),
+          suggest: z
+            .boolean()
+            .optional()
+            .describe(
+              "Set to true to suggest the text change for the user to review instead of applying it. The suggestion shows in the document and as a comment thread, where the user accepts or rejects it. Pending suggestions read as CriticMarkup, {--removed--}{++added++}; text with a pending suggestion cannot be changed until it is accepted or rejected, and a document with one cannot be replaced."
+            ),
         }),
       },
       withTracing("update_document", async (input, context) => {
@@ -828,11 +839,15 @@ export function documentTools(server: McpServer, scopes: string[]) {
             }
 
             const { revisionCount } = document;
+            const { suggest, ...changes } = input;
 
             const result = await documentUpdater(ctx, {
               document,
-              ...input,
+              ...changes,
               collectionId,
+              suggestion: suggest
+                ? { agentName: await getAgentName(context) }
+                : undefined,
             });
 
             // Every save increments revisionCount, so an unchanged count means

@@ -18,9 +18,11 @@ import {
   DefaultScope,
   AfterDestroy,
   AfterUpdate,
+  Default,
+  IsIn,
 } from "sequelize-typescript";
 import type { ProsemirrorData, ReactionSummary } from "@shared/types";
-import { CommentStatusFilter } from "@shared/types";
+import { CommentKind, CommentStatusFilter } from "@shared/types";
 import { ProsemirrorHelper } from "@shared/utils/ProsemirrorHelper";
 import { CommentValidation } from "@shared/validations";
 import { commentSchema, serializer } from "@server/editor";
@@ -69,6 +71,16 @@ class Comment extends ParanoidModel<
 
   @Column(DataType.JSONB)
   reactions: ReactionSummary[] | null;
+
+  /** Whether the thread discusses a passage or suggests a change to it. */
+  @Default(CommentKind.Comment)
+  @IsIn([Object.values(CommentKind)])
+  @Column(DataType.STRING)
+  kind: CommentKind;
+
+  /** The name of the agent that wrote the comment for its author, if any. */
+  @Column(DataType.STRING)
+  agentName: string | null;
 
   // associations
 

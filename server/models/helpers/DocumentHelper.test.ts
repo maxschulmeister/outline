@@ -134,6 +134,55 @@ describe("DocumentHelper", () => {
     });
   });
 
+  describe("pending suggestions", () => {
+    /**
+     * Builds a document with a pending suggestion that replaces a word.
+     */
+    async function buildDocumentWithSuggestion() {
+      const document = await buildDocument({ text: "One two" });
+      DocumentHelper.applyMarkdownToDocument(
+        document,
+        "three",
+        TextEditMode.Patch,
+        "two",
+        undefined,
+        "a3b5c7d9-0000-4000-8000-000000000001"
+      );
+      return document;
+    }
+
+    it("are left out of Markdown, plain text and HTML", async () => {
+      const document = await buildDocumentWithSuggestion();
+      expect(document.text).toEqual("One two");
+      expect(
+        await DocumentHelper.toMarkdown(document, { includeTitle: false })
+      ).toEqual("One two");
+      expect(DocumentHelper.toPlainText(document)).toEqual("One two");
+      expect(
+        await DocumentHelper.toHTML(document, { includeTitle: false })
+      ).not.toContain("three");
+    });
+
+    it("are in CriticMarkup when asked for", async () => {
+      const document = await buildDocumentWithSuggestion();
+      expect(
+        await DocumentHelper.toMarkdown(document, {
+          includeTitle: false,
+          includeSuggestions: true,
+        })
+      ).toEqual("One {--two--}{++three++}");
+    });
+
+    it("are left out of JSON when asked for", async () => {
+      const document = await buildDocumentWithSuggestion();
+      const data = await DocumentHelper.toJSON(document, {
+        removeSuggestions: true,
+      });
+      expect(JSON.stringify(data)).not.toContain("three");
+      expect(JSON.stringify(data)).not.toContain("suggestion");
+    });
+  });
+
   describe("toJSON", () => {
     it("should return content directly if no transformation required", async () => {
       const document = await buildDocument();

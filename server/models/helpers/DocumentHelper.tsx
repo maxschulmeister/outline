@@ -9,6 +9,10 @@ import {
   type ExtendedChange,
 } from "@shared/editor/lib/ChangesetHelper";
 import { HeadingSlugger } from "@shared/editor/lib/headingToSlug";
+import {
+  SuggestionError,
+  SuggestionHelper,
+} from "@shared/editor/lib/SuggestionHelper";
 import textBetween from "@shared/editor/lib/textBetween";
 import { withTrailingNode } from "@shared/editor/lib/trailingNode";
 import type { NavigationNode, ProsemirrorData } from "@shared/types";
@@ -221,6 +225,8 @@ export class DocumentHelper {
       signedUrls?: number;
       /** Marks to remove from the document */
       removeMarks?: string[];
+      /** Whether to return the document without its pending suggestions */
+      removeSuggestions?: boolean;
       /** The base path to use for internal links (will replace /doc/) */
       internalUrlBase?: string;
     }
@@ -232,6 +238,7 @@ export class DocumentHelper {
       // Optimized path for documents with content available and no transformation required.
       if (
         !options?.removeMarks &&
+        !options?.removeSuggestions &&
         !options?.signedUrls &&
         !options?.internalUrlBase
       ) {
@@ -246,6 +253,10 @@ export class DocumentHelper {
       doc = parser.parse(document.description ?? "");
     } else {
       doc = parser.parse("text" in document ? (document.text ?? "") : "");
+    }
+
+    if (doc && options?.removeSuggestions) {
+      doc = SuggestionHelper.withoutSuggestions(doc);
     }
 
     if (doc && options?.signedUrls && options?.teamId) {
@@ -279,7 +290,9 @@ export class DocumentHelper {
    * @returns The document content as plain text without formatting.
    */
   static toPlainText(document: Document | Revision | ProsemirrorData) {
-    const node = DocumentHelper.toProsemirror(document);
+    const node = SuggestionHelper.withoutSuggestions(
+      DocumentHelper.toProsemirror(document)
+    );
     return textBetween(node, 0, node.content.size);
   }
 
@@ -415,9 +428,17 @@ export class DocumentHelper {
        * (default: false)
        */
       commonMark?: boolean;
+      /**
+       * Whether to include pending suggestions, in CriticMarkup, rather than
+       * the text as it is without them (default: false)
+       */
+      includeSuggestions?: boolean;
     }
   ) {
     let node = DocumentHelper.toProsemirror(document);
+    if (!options?.includeSuggestions) {
+      node = SuggestionHelper.withoutSuggestions(node);
+    }
 
     if (options?.signedUrls && options?.teamId) {
       const data = await ProsemirrorHelper.signAttachmentUrls(
@@ -460,7 +481,9 @@ export class DocumentHelper {
     model: Document | Revision | Collection,
     options?: HTMLOptions
   ) {
-    const node = DocumentHelper.toProsemirror(model);
+    const node = SuggestionHelper.withoutSuggestions(
+      DocumentHelper.toProsemirror(model)
+    );
     // Heading numbering is a preference of the document, which a revision
     // inherits from the document it belongs to.
     const document =
@@ -522,7 +545,9 @@ export class DocumentHelper {
     model: Document | Revision,
     options: { baseUrl: string }
   ): Promise<Buffer> {
-    const node = DocumentHelper.toProsemirror(model);
+    const node = SuggestionHelper.withoutSuggestions(
+      DocumentHelper.toProsemirror(model)
+    );
     const document =
       model instanceof Document ? model : await model.$get("document");
 
@@ -697,19 +722,29 @@ export class DocumentHelper {
    * @param editMode The edit mode to use: "replace" (default), "append", "prepend", or "patch"
    * @param findText The markdown text to find when using "patch" edit mode
    * @param actorId the authenticated writer to attribute new mentions to.
+   * @param suggestionId the id of a suggestion to make of the change, instead
+   * of applying it.
    * @returns The document
+   * @throws ValidationError if the change touches a pending suggestion, or
+   * cannot be suggested.
    */
   static applyMarkdownToDocument(
     document: Document,
     text: string,
     editMode: TextEditMode = TextEditMode.Replace,
     findText?: string,
-    actorId?: string
+    actorId?: string,
+    suggestionId?: string
   ) {
-    const previousDoc = actorId
-      ? DocumentHelper.toProsemirror(document)
-      : undefined;
+    const currentDoc = DocumentHelper.toProsemirror(document);
+    const hasSuggestions = SuggestionHelper.ids(currentDoc).length > 0;
     let doc: Node;
+
+    if (editMode === TextEditMode.Replace && hasSuggestions) {
+      throw ValidationError(
+        "The document has a pending suggestion. Ask the user to accept or reject it before replacing the whole document."
+      );
+    }
 
     if (editMode === TextEditMode.Patch) {
       if (!findText) {
@@ -718,7 +753,7 @@ export class DocumentHelper {
         );
       }
 
-      const existingDoc = DocumentHelper.toProsemirror(document);
+      const existingDoc = currentDoc;
       const { markdown, blockMap } =
         serializer.serializeWithPositions(existingDoc);
 
@@ -729,6 +764,14 @@ export class DocumentHelper {
         );
       }
       const matchEnd = matchIndex + findText.length;
+      if (
+        hasSuggestions &&
+        DocumentHelper.overlapsSuggestion(markdown, matchIndex, matchEnd)
+      ) {
+        throw ValidationError(
+          "The text has a pending suggestion. Ask the user to accept or reject it before changing this text."
+        );
+      }
 
       // Find which top-level blocks overlap the matched range
       const affected = blockMap.filter(
@@ -780,7 +823,7 @@ export class DocumentHelper {
         doc = existingDoc.copy(before.append(newContent.content).append(after));
       }
     } else if (editMode === TextEditMode.Append) {
-      const existingDoc = DocumentHelper.toProsemirror(document);
+      const existingDoc = currentDoc;
       const newDoc = parser.parse(text);
       const lastChild = existingDoc.lastChild;
       const firstChild = newDoc.firstChild;
@@ -805,7 +848,7 @@ export class DocumentHelper {
         doc = existingDoc.copy(existingDoc.content.append(newDoc.content));
       }
     } else if (editMode === TextEditMode.Prepend) {
-      const existingDoc = DocumentHelper.toProsemirror(document);
+      const existingDoc = currentDoc;
       const newDoc = parser.parse(text);
       const lastChild = newDoc.lastChild;
       const firstChild = existingDoc.firstChild;
@@ -833,11 +876,28 @@ export class DocumentHelper {
       doc = parser.parse(text);
     }
 
+    if (suggestionId) {
+      try {
+        doc = SuggestionHelper.build(currentDoc, doc, suggestionId);
+      } catch (err) {
+        if (!(err instanceof SuggestionError)) {
+          throw err;
+        }
+        throw ValidationError(
+          err.reason === "overlap"
+            ? "The text has a pending suggestion. Ask the user to accept or reject it before changing this text."
+            : "This change cannot be suggested, as it adds or removes a block without text, such as a divider, an image block or an embed. Suggest the other changes separately."
+        );
+      }
+    }
+
     if (actorId) {
-      doc = ProsemirrorHelper.assignMentionActors(doc, actorId, previousDoc);
+      doc = ProsemirrorHelper.assignMentionActors(doc, actorId, currentDoc);
     }
     doc = ProsemirrorHelper.assignMissingIds(doc);
-    document.text = serializer.serialize(doc);
+    document.text = serializer.serialize(
+      SuggestionHelper.withoutSuggestions(doc)
+    );
 
     // Match the editor's normalized form, so open editors do not write their
     // own repairs back in response to this change.
@@ -846,6 +906,30 @@ export class DocumentHelper {
     DocumentHelper.applyToState(document, doc);
 
     return document;
+  }
+
+  /**
+   * Returns whether a range of Markdown overlaps a pending suggestion, which
+   * the serializer writes in CriticMarkup.
+   *
+   * @param markdown the Markdown of a document.
+   * @param from the start of the range.
+   * @param to the end of the range.
+   * @returns true if the range overlaps a suggested insertion or deletion.
+   */
+  private static overlapsSuggestion(
+    markdown: string,
+    from: number,
+    to: number
+  ) {
+    for (const match of markdown.matchAll(
+      /\{\+\+[\s\S]*?\+\+\}|\{--[\s\S]*?--\}/g
+    )) {
+      if (match.index < to && match.index + match[0].length > from) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**

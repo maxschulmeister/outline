@@ -1,7 +1,9 @@
 import { faker } from "@faker-js/faker";
 import { DeprecationValidation } from "@shared/validations";
+import { SuggestionHelper } from "@shared/editor/lib/SuggestionHelper";
 import {
   CollectionPermission,
+  CommentKind,
   DocumentPermission,
   Scope,
   TeamPreference,
@@ -14,11 +16,13 @@ import {
   buildDraftDocument,
   buildTemplate,
   buildOAuthAuthentication,
+  buildOAuthClient,
   buildGroup,
 } from "@server/test/factories";
 import {
   Attachment,
   Collection,
+  Comment,
   Document,
   GroupMembership,
   SearchQuery,
@@ -1760,5 +1764,168 @@ describe("document owners", () => {
     expect(
       data.map((d: { document: { id: string } }) => d.document.id)
     ).toEqual([owned.id]);
+  });
+});
+
+describe("update_document with suggest", () => {
+  /**
+   * Builds a document and a token of an OAuth app named Claude.
+   *
+   * @param text the text of the document.
+   * @returns the user, access token and document.
+   */
+  async function buildSuggestionContext(text: string) {
+    const user = await buildUser();
+    const oauthClient = await buildOAuthClient({
+      teamId: user.teamId,
+      name: "Claude",
+    });
+    const auth = await buildOAuthAuthentication({
+      user,
+      oauthClientId: oauthClient.id,
+      scope: [Scope.Read, Scope.Write, Scope.Create],
+    });
+    const collection = await buildCollection({
+      teamId: user.teamId,
+      userId: user.id,
+    });
+    const document = await buildDocument({
+      teamId: user.teamId,
+      userId: user.id,
+      collectionId: collection.id,
+      text,
+    });
+    return { user, accessToken: auth.accessToken!, document };
+  }
+
+  it("suggests a patch for review instead of applying it", async () => {
+    const { user, accessToken, document } = await buildSuggestionContext(
+      "Eyebrow: Financial planning for consumer brands"
+    );
+
+    const res = await callMcpTool(server, accessToken, "update_document", {
+      id: document.id,
+      editMode: "patch",
+      findText: "Financial",
+      text: "Analytics and financial",
+      suggest: true,
+    });
+    expect(res?.result?.isError).toBeUndefined();
+
+    await document.reload();
+    expect(document.text).toEqual(
+      "Eyebrow: Financial planning for consumer brands"
+    );
+
+    const comments = await Comment.findAll({
+      where: { documentId: document.id },
+    });
+    expect(comments).toHaveLength(1);
+    expect(comments[0].kind).toEqual(CommentKind.Suggestion);
+    expect(comments[0].agentName).toEqual("Claude");
+    expect(comments[0].createdById).toEqual(user.id);
+    expect(comments[0].toPlainText()).toEqual(
+      "Financial Analytics and financial"
+    );
+    expect(
+      SuggestionHelper.ids(DocumentHelper.toProsemirror(document))
+    ).toEqual([comments[0].id]);
+
+    // Agents read pending suggestions in CriticMarkup.
+    const fetched = await callMcpTool(server, accessToken, "fetch", {
+      resource: "document",
+      id: document.id,
+    });
+    expect(JSON.stringify(fetched?.result?.content)).toContain(
+      "Eyebrow: {--Financial--}{++Analytics and financial++} planning"
+    );
+  });
+
+  it.each([true, false])(
+    "refuses a patch of text with a pending suggestion when suggest is %s",
+    async (suggest) => {
+      const { accessToken, document } = await buildSuggestionContext(
+        "Eyebrow: Financial planning for consumer brands"
+      );
+      await callMcpTool(server, accessToken, "update_document", {
+        id: document.id,
+        editMode: "patch",
+        findText: "Financial",
+        text: "Analytics and financial",
+        suggest: true,
+      });
+
+      const res = await callMcpTool(server, accessToken, "update_document", {
+        id: document.id,
+        editMode: "patch",
+        findText: "{++Analytics and financial++}",
+        text: "Analytics",
+        suggest,
+      });
+      expect(res?.result?.isError).toBe(true);
+      expect(res?.result?.content?.[0]?.text).toContain("pending suggestion");
+      expect(await Comment.count({ where: { documentId: document.id } })).toBe(
+        1
+      );
+    }
+  );
+
+  it("still patches text outside of a pending suggestion", async () => {
+    const { accessToken, document } = await buildSuggestionContext(
+      "Eyebrow: Financial planning\n\nHeadline: Know where you stand."
+    );
+    await callMcpTool(server, accessToken, "update_document", {
+      id: document.id,
+      editMode: "patch",
+      findText: "Financial",
+      text: "Analytics",
+      suggest: true,
+    });
+
+    const res = await callMcpTool(server, accessToken, "update_document", {
+      id: document.id,
+      editMode: "patch",
+      findText: "Know where",
+      text: "See where",
+      suggest: true,
+    });
+    expect(res?.result?.isError).toBeUndefined();
+    expect(await Comment.count({ where: { documentId: document.id } })).toBe(2);
+  });
+
+  it("explains a change that cannot be suggested", async () => {
+    const { accessToken, document } =
+      await buildSuggestionContext("One\n\nTwo");
+
+    const res = await callMcpTool(server, accessToken, "update_document", {
+      id: document.id,
+      editMode: "patch",
+      findText: "One",
+      text: "One\n\n---",
+      suggest: true,
+    });
+    expect(res?.result?.isError).toBe(true);
+    expect(res?.result?.content?.[0]?.text).toContain("without text");
+    await document.reload();
+    expect(document.text).toEqual("One\n\nTwo");
+  });
+
+  it("refuses to replace a document with pending suggestions", async () => {
+    const { accessToken, document } = await buildSuggestionContext("One two");
+    await callMcpTool(server, accessToken, "update_document", {
+      id: document.id,
+      editMode: "patch",
+      findText: "two",
+      text: "three",
+      suggest: true,
+    });
+
+    const res = await callMcpTool(server, accessToken, "update_document", {
+      id: document.id,
+      editMode: "replace",
+      text: "Something else",
+    });
+    expect(res?.result?.isError).toBe(true);
+    expect(res?.result?.content?.[0]?.text).toContain("pending suggestion");
   });
 });

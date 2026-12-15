@@ -2,7 +2,13 @@ import type { AuthInfo, CallToolResult } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { errToString } from "@shared/utils/error";
 import env from "@server/env";
-import { Collection, Share, type Team, type User } from "@server/models";
+import {
+  Collection,
+  OAuthAuthentication,
+  Share,
+  type Team,
+  type User,
+} from "@server/models";
 import { addTags } from "@server/logging/tracer";
 import { traceFunction } from "@server/logging/tracing";
 import { can } from "@server/policies";
@@ -21,6 +27,29 @@ interface McpContext {
  */
 export function getActorFromContext(context: McpContext) {
   return context.http?.authInfo?.extra?.user as User;
+}
+
+/**
+ * Returns the name of the agent that makes an MCP request: the name given by
+ * an agent that runs in Outline, or the name of the OAuth app whose token it
+ * uses.
+ *
+ * @param context - the MCP request context.
+ * @returns the name of the agent, or null if it is not known.
+ */
+export async function getAgentName(context: McpContext) {
+  const authInfo = context.http?.authInfo;
+  const agentName = authInfo?.extra?.agentName;
+  if (typeof agentName === "string") {
+    return agentName;
+  }
+  if (!authInfo?.token || !OAuthAuthentication.match(authInfo.token)) {
+    return null;
+  }
+  const authentication = await OAuthAuthentication.findByAccessToken(
+    authInfo.token
+  );
+  return authentication?.oauthClient?.name ?? null;
 }
 
 /**

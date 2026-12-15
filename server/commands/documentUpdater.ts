@@ -1,7 +1,10 @@
+import { randomUUID } from "node:crypto";
 import { difference } from "es-toolkit";
+import { SuggestionHelper } from "@shared/editor/lib/SuggestionHelper";
 import type { DocumentPreferences, TextEditMode } from "@shared/types";
+import { CommentKind } from "@shared/types";
 import { DocumentConflictError, ValidationError } from "@server/errors";
-import { Document } from "@server/models";
+import { Comment, Document } from "@server/models";
 import { DocumentHelper } from "@server/models/helpers/DocumentHelper";
 import { TextHelper } from "@server/models/helpers/TextHelper";
 import type { Context } from "@server/types";
@@ -33,6 +36,11 @@ type Props = {
   lastRevision?: number;
   /** The markdown text to find when using "patch" edit mode */
   findText?: string;
+  /**
+   * Suggests the text change for review as a comment thread, instead of
+   * applying it, with the name of the agent that suggests it.
+   */
+  suggestion?: { agentName?: string | null };
   /** Whether the document should be published to the collection */
   publish?: boolean;
   /** The ID of the collection to publish the document to */
@@ -65,6 +73,7 @@ export default async function documentUpdater(
     insightsEnabled,
     editMode,
     findText,
+    suggestion,
     lastRevision,
     publish,
     collectionId,
@@ -76,6 +85,7 @@ export default async function documentUpdater(
   const { transaction } = ctx;
   const cId = collectionId || document.collectionId;
   const previousOwnerIds = document.ownerIds ?? [];
+  const suggestionId = suggestion ? randomUUID() : undefined;
 
   if (ownerIds) {
     await document.setOwnerIds(ctx, ownerIds);
@@ -104,7 +114,8 @@ export default async function documentUpdater(
       }),
       editMode,
       findText,
-      user.id
+      user.id,
+      suggestionId
     );
   }
 
@@ -165,6 +176,25 @@ export default async function documentUpdater(
     document.lastModifiedById = user.id;
     document.updatedBy = user;
     await document.saveWithCtx(ctx);
+  }
+
+  // A suggestion is reviewed and discussed as a comment thread, which
+  // describes the change and has the id of its marks.
+  const content = suggestionId ? DocumentHelper.toProsemirror(document) : null;
+  if (
+    suggestionId &&
+    content &&
+    SuggestionHelper.ids(content).includes(suggestionId)
+  ) {
+    const comment = await Comment.createWithCtx(ctx, {
+      id: suggestionId,
+      kind: CommentKind.Suggestion,
+      agentName: suggestion?.agentName ?? null,
+      data: SuggestionHelper.excerpt(content, suggestionId),
+      createdById: user.id,
+      documentId: document.id,
+    });
+    comment.createdBy = user;
   }
 
   if (document.ownerIds !== previousOwnerIds) {

@@ -235,3 +235,51 @@ describe("suggestions in collaborative editing", () => {
     expect(loaded.toJSON()).toEqual(doc.toJSON());
   });
 });
+
+describe("SuggestionHelper.excerpt", () => {
+  it("describes the change of a suggestion, block by block", () => {
+    const doc = suggest(
+      "Eyebrow: Financial planning\n\nKeep this.",
+      "Eyebrow: Analytics and financial planning\n\nKeep this.\n\nNew line."
+    );
+    expect(SuggestionHelper.excerpt(doc, id)).toEqual({
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            {
+              type: "text",
+              text: "Financial",
+              marks: [{ type: "suggestion_deletion", attrs: { id } }],
+            },
+            { type: "text", text: " " },
+            {
+              type: "text",
+              text: "Analytics and financial",
+              marks: [{ type: "suggestion_insertion", attrs: { id } }],
+            },
+          ],
+        },
+        {
+          type: "paragraph",
+          content: [
+            {
+              type: "text",
+              text: "New line.",
+              marks: [{ type: "suggestion_insertion", attrs: { id } }],
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  it("shortens long changes", () => {
+    const long = "word ".repeat(200).trim();
+    const doc = suggest("Short.", long);
+    const text = JSON.stringify(SuggestionHelper.excerpt(doc, id));
+    expect(text).toContain("…");
+    expect(text.length).toBeLessThan(1000);
+  });
+});

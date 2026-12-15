@@ -1,6 +1,7 @@
 import { Fragment } from "prosemirror-model";
 import type { Mark, MarkType, Node } from "prosemirror-model";
 import { Transform } from "prosemirror-transform";
+import type { ProsemirrorData } from "../../types";
 
 /** The names of the marks of a suggested change. */
 export const SuggestionMarkName = {
@@ -124,6 +125,69 @@ export class SuggestionHelper {
   }
 
   /**
+   * Describes the change of a suggestion as plain text with suggestion marks,
+   * a paragraph for each block it changes, shortened to a preview.
+   *
+   * @param doc the document with the suggestion.
+   * @param id the suggestion.
+   * @returns the description, as a document.
+   */
+  public static excerpt(doc: Node, id: string): ProsemirrorData {
+    const paragraphs: ProsemirrorData[] = [];
+    let remaining = excerptLength;
+
+    doc.descendants((node) => {
+      if (!node.isTextblock || remaining <= 0) {
+        return remaining > 0;
+      }
+
+      // Runs of text with the same mark, in order.
+      const runs: { name: string; text: string }[] = [];
+      node.forEach((child) => {
+        const mark = child.marks.find(
+          (item) => isSuggestion(item) && item.attrs.id === id
+        );
+        const text = child.isText ? child.text : child.textContent;
+        if (!mark || !text) {
+          return;
+        }
+        const last = runs[runs.length - 1];
+        if (last?.name === mark.type.name) {
+          last.text += text;
+        } else {
+          runs.push({ name: mark.type.name, text });
+        }
+      });
+
+      const content: ProsemirrorData[] = [];
+      for (const run of runs) {
+        if (remaining <= 0) {
+          break;
+        }
+        if (content.length) {
+          content.push({ type: "text", text: " " });
+        }
+        const text =
+          run.text.length > remaining
+            ? `${run.text.slice(0, remaining).trimEnd()}…`
+            : run.text;
+        remaining -= run.text.length;
+        content.push({
+          type: "text",
+          text,
+          marks: [{ type: run.name, attrs: { id } }],
+        });
+      }
+      if (content.length) {
+        paragraphs.push({ type: "paragraph", content });
+      }
+      return false;
+    });
+
+    return { type: "doc", content: paragraphs };
+  }
+
+  /**
    * Returns whether a range of a document has a pending suggestion.
    *
    * @param doc the document.
@@ -140,6 +204,9 @@ export class SuggestionHelper {
     return pending;
   }
 }
+
+/** The most characters of a change that its excerpt shows. */
+const excerptLength = 280;
 
 /** The most pairs that are compared when two sequences are diffed. */
 const maxDiffSize = 4_000_000;

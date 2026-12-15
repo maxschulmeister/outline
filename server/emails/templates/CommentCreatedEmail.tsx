@@ -2,7 +2,6 @@ import * as React from "react";
 import { NotificationEventType } from "@shared/types";
 import type { Collection } from "@server/models";
 import { Comment, Document } from "@server/models";
-import { DocumentHelper } from "@server/models/helpers/DocumentHelper";
 import NotificationSettingsHelper from "@server/models/helpers/NotificationSettingsHelper";
 import SubscriptionHelper from "@server/models/helpers/SubscriptionHelper";
 import { ProsemirrorHelper } from "@server/models/helpers/ProsemirrorHelper";
@@ -97,9 +96,7 @@ export default class CommentCreatedEmail extends BaseEmail<
   }
 
   protected subject({ comment, parentComment, document }: Props) {
-    const commentText = DocumentHelper.toPlainText(
-      parentComment?.data ?? comment.data
-    );
+    const commentText = (parentComment ?? comment).toPlainText();
     const trimmedText =
       commentText.length <= MAX_SUBJECT_CONTENT
         ? commentText

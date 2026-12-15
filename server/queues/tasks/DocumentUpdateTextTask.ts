@@ -1,3 +1,4 @@
+import { SuggestionHelper } from "@shared/editor/lib/SuggestionHelper";
 import { serializer } from "@server/editor";
 import { Document } from "@server/models";
 import type { DocumentEvent } from "@server/types";
@@ -12,7 +13,11 @@ export default class DocumentUpdateTextTask extends BaseTask<DocumentEvent> {
       return;
     }
 
-    const text = serializer.serialize(DocumentHelper.toProsemirror(document));
+    const text = serializer.serialize(
+      SuggestionHelper.withoutSuggestions(
+        DocumentHelper.toProsemirror(document)
+      )
+    );
 
     // Loaded lazily to keep the language-detection corpus off the startup path —
     // only this worker task needs it.

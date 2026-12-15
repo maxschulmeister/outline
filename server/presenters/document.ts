@@ -22,6 +22,8 @@ type Options = {
   includeText?: boolean;
   /** Always include the data of the document in the payload. */
   includeData?: boolean;
+  /** Whether the text includes pending suggestions, in CriticMarkup. */
+  includeSuggestions?: boolean;
   /** Include the updatedAt timestamp for public documents. */
   includeUpdatedAt?: boolean;
   /** Include the unresolved comment count. Each call triggers a Redis lookup
@@ -50,6 +52,7 @@ async function presentDocument(
           signedUrls: Hour.seconds,
           teamId: document.teamId,
           removeMarks: ["comment"],
+          removeSuggestions: true,
           internalUrlBase: `/s/${options.shareId}`,
         }
       : undefined
@@ -57,7 +60,10 @@ async function presentDocument(
 
   const text =
     !asData || options?.includeText
-      ? await DocumentHelper.toMarkdown(data, { includeTitle: false })
+      ? await DocumentHelper.toMarkdown(data, {
+          includeTitle: false,
+          includeSuggestions: options.includeSuggestions,
+        })
       : undefined;
 
   const res: Record<string, unknown> = {
