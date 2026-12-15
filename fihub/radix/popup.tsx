@@ -127,9 +127,38 @@ export function preventsAutoFocus(handler?: (event: Event) => void) {
 }
 
 /**
+ * Asks a Radix close auto focus handler where focus goes as its popup closes,
+ * for a UI SDK `finalFocus` function. UI SDK only calls it while focus is in
+ * the closing popup.
+ *
+ * @param handler the Radix `onCloseAutoFocus` handler.
+ * @returns undefined to return focus to the trigger, or the element to keep
+ * focus on.
+ */
+function closeAutoFocusTarget(handler: (event: Event) => void) {
+  const before = document.activeElement;
+  if (!preventsAutoFocus(handler)) {
+    return undefined;
+  }
+
+  // The handler moved focus itself.
+  const after = document.activeElement;
+  if (after instanceof HTMLElement && after !== before) {
+    return after;
+  }
+
+  // Leave focus alone, as Radix does. Focus would leave the popup as it hides,
+  // so it goes to the body now. UI SDK takes the body as where focus is.
+  if (before instanceof HTMLElement) {
+    before.blur();
+  }
+  return document.body;
+}
+
+/**
  * Maps Radix auto focus handlers to UI SDK focus targets. The open handler
- * runs as the popup opens; the close handler is asked once, since upstream
- * close handlers only prevent the focus move.
+ * runs as the popup opens and the close handler as it closes, since upstream
+ * handlers move focus themselves or decide by what happened while it was open.
  *
  * @param handlers the Radix handlers of the content.
  * @returns the UI SDK `initialFocus` and `finalFocus` props.
@@ -148,7 +177,9 @@ export function focusProps({
           return active instanceof HTMLElement ? active : undefined;
         }
       : undefined,
-    finalFocus: preventsAutoFocus(onCloseAutoFocus) ? "none" : undefined,
+    finalFocus: onCloseAutoFocus
+      ? () => closeAutoFocusTarget(onCloseAutoFocus)
+      : undefined,
   };
 }
 
