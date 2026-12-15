@@ -6,6 +6,8 @@ import {
   type DismissHandlers,
   focusProps,
   preventsDismiss,
+  stayOutsideLinks,
+  triggerProps,
   useOpenState,
 } from "./popup";
 
@@ -96,10 +98,17 @@ function part<E extends HTMLElement>(
   return Component;
 }
 
-const Trigger = part<HTMLButtonElement>(
-  DrawerPrimitive.DrawerTrigger,
-  "DrawerTrigger"
-);
+const Trigger = React.forwardRef<
+  HTMLButtonElement,
+  React.ComponentPropsWithoutRef<"button"> & { asChild?: boolean }
+>(({ asChild, children, ...props }, ref) => (
+  <DrawerPrimitive.DrawerTrigger
+    ref={ref}
+    {...props}
+    {...triggerProps("button", asChild, children, stayOutsideLinks)}
+  />
+));
+Trigger.displayName = "DrawerTrigger";
 const Title = part<HTMLHeadingElement>(
   DrawerPrimitive.DrawerTitle,
   "DrawerTitle"

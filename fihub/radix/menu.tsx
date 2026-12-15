@@ -7,6 +7,7 @@ import {
   focusProps,
   preventsDismiss,
   radixVariables,
+  stayOutsideLinks,
   triggerProps,
   useOpenState,
 } from "./popup";
@@ -105,20 +106,7 @@ const Trigger = React.forwardRef<HTMLButtonElement, TriggerProps>(
     <MenuPrimitive.MenuTrigger
       ref={ref}
       {...props}
-      {...triggerProps("button", asChild, children, ({ onClick }) => ({
-        onClick: (event: React.MouseEvent<HTMLButtonElement>) => {
-          if (typeof onClick === "function") {
-            onClick(event);
-          }
-
-          // A modal Radix menu blocks pointer events once it opens, so the
-          // click never reaches a surrounding link, such as a sidebar row. The
-          // UI SDK menu does not, and the browser would follow the link. The
-          // menu skips a click that is already prevented, so prevent it after
-          // the menu's own handler.
-          event.preventDefault();
-        },
-      }))}
+      {...triggerProps("button", asChild, children, stayOutsideLinks)}
     />
   )
 );
