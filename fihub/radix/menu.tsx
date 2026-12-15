@@ -1,5 +1,4 @@
 import * as MenuPrimitive from "@ui-sdk/react/menu";
-import { renderElement } from "@ui-sdk/react/primitive";
 import * as React from "react";
 import {
   asChildProps,
@@ -8,6 +7,7 @@ import {
   focusProps,
   preventsDismiss,
   radixVariables,
+  triggerProps,
   useOpenState,
 } from "./popup";
 import { composeRefs, mergeProps } from "./slot";
@@ -101,38 +101,26 @@ type TriggerProps = React.ComponentPropsWithoutRef<"button"> & {
 };
 
 const Trigger = React.forwardRef<HTMLButtonElement, TriggerProps>(
-  ({ asChild, children, ...props }, ref) => {
-    const { render, children: content } = asChildProps(asChild, children);
+  ({ asChild, children, ...props }, ref) => (
+    <MenuPrimitive.MenuTrigger
+      ref={ref}
+      {...props}
+      {...triggerProps("button", asChild, children, ({ onClick }) => ({
+        onClick: (event: React.MouseEvent<HTMLButtonElement>) => {
+          if (typeof onClick === "function") {
+            onClick(event);
+          }
 
-    return (
-      <MenuPrimitive.MenuTrigger
-        ref={ref}
-        {...props}
-        render={(triggerProps, state) =>
-          renderElement(
-            "button",
-            {
-              ...triggerProps,
-              onClick: (event: React.MouseEvent<HTMLButtonElement>) => {
-                triggerProps.onClick?.(event);
-
-                // A modal Radix menu blocks pointer events once it opens, so
-                // the click never reaches a surrounding link, such as a sidebar
-                // row. The UI SDK menu does not, and the browser would follow
-                // the link. The menu skips a click that is already prevented,
-                // so prevent it after the menu's own handler.
-                event.preventDefault();
-              },
-            },
-            render,
-            state
-          )
-        }
-      >
-        {content}
-      </MenuPrimitive.MenuTrigger>
-    );
-  }
+          // A modal Radix menu blocks pointer events once it opens, so the
+          // click never reaches a surrounding link, such as a sidebar row. The
+          // UI SDK menu does not, and the browser would follow the link. The
+          // menu skips a click that is already prevented, so prevent it after
+          // the menu's own handler.
+          event.preventDefault();
+        },
+      }))}
+    />
+  )
 );
 Trigger.displayName = "MenuTrigger";
 
@@ -146,7 +134,7 @@ const ContextTrigger = React.forwardRef<HTMLDivElement, ContextTriggerProps>(
     <MenuPrimitive.MenuContextTrigger
       ref={ref}
       {...props}
-      {...asChildProps(asChild, children)}
+      {...triggerProps("div", asChild, children)}
     />
   )
 );

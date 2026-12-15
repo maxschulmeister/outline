@@ -7,6 +7,7 @@ import {
   focusProps,
   preventsDismiss,
   radixVariables,
+  triggerProps,
   useOpenState,
 } from "./popup";
 import { composeRefs } from "./slot";
@@ -89,7 +90,7 @@ export const Trigger = React.forwardRef<HTMLButtonElement, TriggerProps>(
     <PopoverPrimitive.PopoverTrigger
       ref={ref}
       {...props}
-      {...asChildProps(asChild, children)}
+      {...triggerProps("button", asChild, children)}
     />
   )
 );

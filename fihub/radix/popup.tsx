@@ -1,3 +1,4 @@
+import { renderElement } from "@ui-sdk/react/primitive";
 import * as React from "react";
 
 // Helpers that map Radix popup props onto UI SDK popups, shared by the
@@ -178,6 +179,42 @@ export function asChildProps(
       : { render: <span style={{ display: "contents" }}>{inner}</span> };
   }
   return { render: children };
+}
+
+/**
+ * Turns Radix `asChild` children into props for a UI SDK trigger that also
+ * carries the Radix `data-state` attribute while its popup is open. Upstream
+ * styles keep row actions visible with it, and sidebar links and breadcrumbs
+ * read it to skip navigating while a menu inside them is open.
+ *
+ * @param tag the element the trigger renders without `asChild`.
+ * @param asChild whether the trigger renders its child.
+ * @param children the trigger's children.
+ * @param extend returns props to add to the element, given the trigger's own.
+ * @returns props for the UI SDK trigger part.
+ */
+export function triggerProps(
+  tag: string,
+  asChild: boolean | undefined,
+  children: React.ReactNode,
+  extend?: (props: Record<string, unknown>) => Record<string, unknown>
+) {
+  const { render, children: content } = asChildProps(asChild, children);
+
+  return {
+    children: content,
+    render: (props: Record<string, unknown>, state: { open: boolean }) =>
+      renderElement(
+        tag,
+        {
+          ...props,
+          ...extend?.(props),
+          "data-state": state.open ? "open" : "closed",
+        },
+        render,
+        state
+      ),
+  };
 }
 
 /**
