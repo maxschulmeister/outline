@@ -4,7 +4,7 @@ import * as HoverCard from "./hover-card";
 import * as Switch from "./switch";
 import * as Tabs from "./tabs";
 import * as Toolbar from "./toolbar";
-import { render } from "./browser-utils";
+import { isOpen, render } from "./browser-utils";
 
 // What upstream relies on from the Radix parts that are not popups.
 
@@ -28,7 +28,7 @@ describe("Toolbar", () => {
     );
     const button = (name: string) =>
       page.getByRole("button", { name }).element();
-    (button("Bold") as HTMLElement).focus();
+    button("Bold").focus();
 
     await userEvent.keyboard("{ArrowRight}");
     expect(document.activeElement).toBe(button("Italic"));
@@ -50,9 +50,7 @@ describe("Toolbar", () => {
         <button type="button">After</button>
       </>
     );
-    (
-      page.getByRole("button", { name: "Bold" }).element() as HTMLElement
-    ).focus();
+    page.getByRole("button", { name: "Bold" }).element().focus();
 
     await userEvent.keyboard("{Tab}");
 
@@ -63,8 +61,13 @@ describe("Toolbar", () => {
 });
 
 describe("Tabs", () => {
-  /** Renders two tabs, the first selected. */
-  function renderTabs(onValueChange = vi.fn()) {
+  /**
+   * Renders two tabs, the first selected.
+   *
+   * @returns a spy on the selected tab changing.
+   */
+  function renderTabs() {
+    const onValueChange = vi.fn();
     render(
       <Tabs.Root defaultValue="emoji" onValueChange={onValueChange}>
         <Tabs.List aria-label="Icons">
@@ -93,7 +96,7 @@ describe("Tabs", () => {
 
   it("selects a tab as the arrow keys focus it", async () => {
     const handleValueChange = renderTabs();
-    (page.getByRole("tab", { name: "Emoji" }).element() as HTMLElement).focus();
+    page.getByRole("tab", { name: "Emoji" }).element().focus();
 
     await userEvent.keyboard("{ArrowRight}");
 
@@ -161,15 +164,11 @@ describe("HoverCard", () => {
         <p style={{ marginTop: 200 }}>Elsewhere</p>
       </>
     );
-    const isOpen = () =>
-      document
-        .querySelector("[data-testid=card]")
-        ?.getAttribute("data-state") === "open";
 
     await userEvent.hover(page.getByText("Max"));
-    await vi.waitFor(() => expect(isOpen()).toBe(true));
+    await vi.waitFor(() => expect(isOpen("card")).toBe(true));
 
     await userEvent.hover(page.getByText("Elsewhere"));
-    await vi.waitFor(() => expect(isOpen()).toBe(false));
+    await vi.waitFor(() => expect(isOpen("card")).toBe(false));
   });
 });

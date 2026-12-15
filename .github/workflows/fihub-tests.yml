@@ -7,6 +7,10 @@ on:
     branches: [main]
   pull_request:
 
+concurrency:
+  group: fihub-tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
@@ -17,5 +21,6 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/install
-      - run: yarn playwright install --with-deps chromium
+      # The tests run headless, which only needs Chromium's headless shell.
+      - run: yarn playwright install --with-deps --only-shell chromium
       - run: yarn test:fihub

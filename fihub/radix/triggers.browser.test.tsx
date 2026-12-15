@@ -1,9 +1,10 @@
 import type * as React from "react";
-import { userEvent } from "vitest/browser";
+import type { Locator } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 import * as ContextMenu from "./context-menu";
 import * as DropdownMenu from "./dropdown-menu";
 import * as Popover from "./popover";
-import { render } from "./browser-utils";
+import { isOpen, render } from "./browser-utils";
 
 // Radix marks a trigger with `data-state` while its popup is open. Upstream
 // styles keep row actions visible with it, and sidebar links and breadcrumbs
@@ -18,26 +19,18 @@ import { render } from "./browser-utils";
  */
 async function triggerStates(
   element: React.ReactElement,
-  open: (trigger: HTMLElement) => Promise<void>
+  open: (trigger: Locator) => Promise<void>
 ) {
-  const { container, unmount } = render(element);
-  const trigger = container.querySelector<HTMLElement>("[data-testid=trigger]");
-  if (!trigger) {
-    throw new Error("Trigger not rendered");
-  }
+  render(element);
+  const trigger = page.getByTestId("trigger");
 
   await open(trigger);
-  await vi.waitFor(() =>
-    expect(document.querySelector("[data-testid=popup]")).not.toBeNull()
-  );
-  const opened = trigger.getAttribute("data-state");
+  await vi.waitFor(() => expect(isOpen()).toBe(true));
+  const opened = trigger.element().getAttribute("data-state");
 
   await userEvent.keyboard("{Escape}");
-  await vi.waitFor(() =>
-    expect(trigger.getAttribute("aria-expanded")).not.toBe("true")
-  );
-  const closed = trigger.getAttribute("data-state");
-  unmount();
+  await vi.waitFor(() => expect(isOpen()).toBe(false));
+  const closed = trigger.element().getAttribute("data-state");
 
   return { opened, closed };
 }

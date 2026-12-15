@@ -5,9 +5,13 @@ import { createRoot } from "react-dom/client";
 const mounted = new Set<() => void>();
 
 // Unmount after each test, also when it fails, so that an open popup does not
-// cover the next test's elements.
-afterEach(() => {
+// cover the next test's elements, and reset what tests change on the page.
+afterEach(async () => {
   mounted.forEach((unmount) => unmount());
+  history.replaceState(null, "", location.pathname);
+
+  // Let effect cleanups of the unmounted popups run before the next test.
+  await new Promise((resolve) => setTimeout(resolve));
 });
 
 /**
@@ -32,6 +36,20 @@ export function render(element: React.ReactElement) {
   };
   mounted.add(unmount);
   return { container, unmount };
+}
+
+/**
+ * Whether a popup is open, by the Radix `data-state` of its content.
+ *
+ * @param testId the `data-testid` of the popup content.
+ * @returns true if the popup is open.
+ */
+export function isOpen(testId = "popup") {
+  return (
+    document
+      .querySelector(`[data-testid=${testId}]`)
+      ?.getAttribute("data-state") === "open"
+  );
 }
 
 /**

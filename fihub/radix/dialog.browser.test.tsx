@@ -1,7 +1,7 @@
 import * as React from "react";
 import { page, userEvent } from "vitest/browser";
 import * as Dialog from "./dialog";
-import { afterPaint, isScrollLocked, render } from "./browser-utils";
+import { afterPaint, isOpen, isScrollLocked, render } from "./browser-utils";
 
 describe("Dialog", () => {
   afterEach(() => {
@@ -16,7 +16,7 @@ describe("Dialog", () => {
     document.documentElement.style.height = "100%";
     document.body.style.height = "100%";
     document.body.style.overflowX = "hidden";
-    const { container, unmount } = render(
+    render(
       <div style={{ height: "5000px" }}>
         <Dialog.Root>
           <Dialog.Trigger>Delete</Dialog.Trigger>
@@ -28,13 +28,12 @@ describe("Dialog", () => {
       </div>
     );
     scrollTo(0, 1500);
-    const trigger = container.querySelector("button");
-    if (!trigger) {
-      throw new Error("Trigger not rendered");
-    }
 
     // Keyboard, so that the click does not scroll the trigger into view.
-    trigger.focus({ preventScroll: true });
+    page
+      .getByRole("button", { name: "Delete" })
+      .element()
+      .focus({ preventScroll: true });
     await userEvent.keyboard("{Enter}");
     await vi.waitFor(() => expect(isScrollLocked()).toBe(true));
     expect(scrollY).toBe(1500);
@@ -42,7 +41,6 @@ describe("Dialog", () => {
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() => expect(isScrollLocked()).toBe(false));
     expect(scrollY).toBe(1500);
-    unmount();
   });
 });
 
@@ -97,11 +95,6 @@ function ControlledDialog({
     </>
   );
 }
-
-/** Whether the dialog is open. */
-const isOpen = () =>
-  document.querySelector("[data-testid=popup]")?.getAttribute("data-state") ===
-  "open";
 
 /**
  * Opens the controlled dialog from its button.

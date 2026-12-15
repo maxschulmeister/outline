@@ -1,7 +1,7 @@
 import * as React from "react";
 import { page, userEvent } from "vitest/browser";
 import * as Popover from "./popover";
-import { afterPaint, render } from "./browser-utils";
+import { afterPaint, isOpen, render } from "./browser-utils";
 
 // What upstream relies on from Radix popovers when they close and move focus.
 
@@ -11,17 +11,13 @@ type ContentProps = React.ComponentProps<typeof Popover.Content>;
  * Renders a popover with a trigger, an input inside and a button outside.
  *
  * @param contentProps props for the popover content.
- * @param rootProps props for the popover root.
  * @returns the trigger and the outside button.
  */
-function renderPopover(
-  contentProps: ContentProps = {},
-  rootProps: React.ComponentProps<typeof Popover.Root> = {}
-) {
-  const { container } = render(
+function renderPopover(contentProps: ContentProps = {}) {
+  render(
     <div>
       <button type="button">Outside</button>
-      <Popover.Root {...rootProps}>
+      <Popover.Root>
         <Popover.Trigger>Share</Popover.Trigger>
         <Popover.Content data-testid="popup" {...contentProps}>
           <input aria-label="Link" />
@@ -29,21 +25,25 @@ function renderPopover(
       </Popover.Root>
     </div>
   );
-  const [outside, trigger] = container.querySelectorAll("button");
-  return { outside, trigger };
+  return {
+    outside: page.getByRole("button", { name: "Outside" }).element(),
+    trigger: page.getByRole("button", { name: "Share" }).element(),
+  };
 }
 
-/** Whether the popover is open. */
-const isOpen = () =>
-  document.querySelector("[data-testid=popup]")?.getAttribute("data-state") ===
-  "open";
+/**
+ * A dismissal handler that keeps the popover open.
+ *
+ * @returns a spy that prevents the event.
+ */
+const preventing = () => vi.fn((event: Event) => event.preventDefault());
 
 /**
  * Opens the popover from its trigger and waits for it.
  *
  * @param trigger the popover trigger.
  */
-async function open(trigger: HTMLElement) {
+async function open(trigger: Element) {
   await userEvent.click(trigger);
   await vi.waitFor(() => expect(isOpen()).toBe(true));
   await afterPaint();
@@ -60,14 +60,14 @@ describe("Popover dismissal", () => {
   });
 
   it("stays open when onEscapeKeyDown prevents it", async () => {
-    const { trigger } = renderPopover({
-      onEscapeKeyDown: (event) => event.preventDefault(),
-    });
+    const handler = preventing();
+    const { trigger } = renderPopover({ onEscapeKeyDown: handler });
     await open(trigger);
 
     await userEvent.keyboard("{Escape}");
     await afterPaint();
 
+    expect(handler).toHaveBeenCalled();
     expect(isOpen()).toBe(true);
   });
 
@@ -81,38 +81,40 @@ describe("Popover dismissal", () => {
   });
 
   it("stays open when onPointerDownOutside prevents it", async () => {
+    const handler = preventing();
     const { trigger, outside } = renderPopover({
-      onPointerDownOutside: (event) => event.preventDefault(),
+      onPointerDownOutside: handler,
     });
     await open(trigger);
 
     await userEvent.click(outside);
     await afterPaint();
 
+    expect(handler).toHaveBeenCalled();
     expect(isOpen()).toBe(true);
   });
 
   it("stays open when onInteractOutside prevents it", async () => {
-    const { trigger, outside } = renderPopover({
-      onInteractOutside: (event) => event.preventDefault(),
-    });
+    const handler = preventing();
+    const { trigger, outside } = renderPopover({ onInteractOutside: handler });
     await open(trigger);
 
     await userEvent.click(outside);
     await afterPaint();
 
+    expect(handler).toHaveBeenCalled();
     expect(isOpen()).toBe(true);
   });
 
   it("stays open when onFocusOutside prevents it", async () => {
-    const { trigger, outside } = renderPopover({
-      onFocusOutside: (event) => event.preventDefault(),
-    });
+    const handler = preventing();
+    const { trigger, outside } = renderPopover({ onFocusOutside: handler });
     await open(trigger);
 
     outside.focus();
     await afterPaint();
 
+    expect(handler).toHaveBeenCalled();
     expect(isOpen()).toBe(true);
   });
 });
