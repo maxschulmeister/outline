@@ -1,4 +1,5 @@
 import * as MenuPrimitive from "@ui-sdk/react/menu";
+import { renderElement } from "@ui-sdk/react/primitive";
 import * as React from "react";
 import {
   asChildProps,
@@ -100,13 +101,38 @@ type TriggerProps = React.ComponentPropsWithoutRef<"button"> & {
 };
 
 const Trigger = React.forwardRef<HTMLButtonElement, TriggerProps>(
-  ({ asChild, children, ...props }, ref) => (
-    <MenuPrimitive.MenuTrigger
-      ref={ref}
-      {...props}
-      {...asChildProps(asChild, children)}
-    />
-  )
+  ({ asChild, children, ...props }, ref) => {
+    const { render, children: content } = asChildProps(asChild, children);
+
+    return (
+      <MenuPrimitive.MenuTrigger
+        ref={ref}
+        {...props}
+        render={(triggerProps, state) =>
+          renderElement(
+            "button",
+            {
+              ...triggerProps,
+              onClick: (event: React.MouseEvent<HTMLButtonElement>) => {
+                triggerProps.onClick?.(event);
+
+                // A modal Radix menu blocks pointer events once it opens, so
+                // the click never reaches a surrounding link, such as a sidebar
+                // row. The UI SDK menu does not, and the browser would follow
+                // the link. The menu skips a click that is already prevented,
+                // so prevent it after the menu's own handler.
+                event.preventDefault();
+              },
+            },
+            render,
+            state
+          )
+        }
+      >
+        {content}
+      </MenuPrimitive.MenuTrigger>
+    );
+  }
 );
 Trigger.displayName = "MenuTrigger";
 
