@@ -116,6 +116,25 @@ function CommentThread({
     editor?.updateComment(thread.id, { draft: false });
   }, [editor, thread.id]);
 
+  const handleResolveSuggestion = React.useCallback(
+    (accept: boolean) => {
+      editor?.resolveSuggestion(thread.id, accept);
+    },
+    [editor, thread.id]
+  );
+
+  // A deleted suggestion is rejected, so its change does not stay in the
+  // document without a thread to review it.
+  const handleDelete = React.useCallback(
+    (commentId: string) => {
+      if (thread.isSuggestion && commentId === thread.id) {
+        editor?.resolveSuggestion(commentId, false);
+      }
+      editor?.removeComment(commentId);
+    },
+    [editor, thread]
+  );
+
   const handleClickThread = () => {
     setFocusedCommentId(thread.id);
   };
@@ -211,7 +230,8 @@ function CommentThread({
       }
 
       const getCommentMarkElement = () =>
-        window.document?.getElementById(`comment-${thread.id}`);
+        window.document?.getElementById(`comment-${thread.id}`) ??
+        window.document?.querySelector(`[data-suggestion-id="${thread.id}"]`);
       const isMarkVisible = !!getCommentMarkElement();
 
       setTimeout(
@@ -266,8 +286,11 @@ function CommentThread({
             <CommentThreadItem
               highlightedText={index === 0 ? highlightedText : undefined}
               comment={comment}
-              onDelete={editor?.removeComment}
+              onDelete={handleDelete}
               onUpdate={editor?.updateComment}
+              onResolveSuggestion={
+                index === 0 ? handleResolveSuggestion : undefined
+              }
               key={comment.id}
               firstOfThread={index === 0}
               lastOfThread={index === commentsInThread.length - 1 && !draft}

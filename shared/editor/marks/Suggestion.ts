@@ -1,6 +1,7 @@
 import type { MarkSpec } from "prosemirror-model";
-import type { Command } from "prosemirror-state";
-import { SuggestionHelper, SuggestionMarkName } from "../lib/SuggestionHelper";
+import { Plugin } from "prosemirror-state";
+import { getEventTargetElement } from "../lib/eventTarget";
+import { SuggestionMarkName } from "../lib/SuggestionHelper";
 import { EditorStyleHelper } from "../styles/EditorStyleHelper";
 import Mark from "./Mark";
 
@@ -27,31 +28,17 @@ function suggestionSchema(className: string): MarkSpec {
   };
 }
 
-/**
- * Returns a command that accepts or rejects a suggestion.
- *
- * @param accept whether to accept rather than reject.
- * @param id the suggestion, or all suggestions when not given.
- * @returns the command.
- */
-function resolveSuggestion(accept: boolean, id?: string): Command {
-  return (state, dispatch) => {
-    const tr = state.tr;
-    if (accept) {
-      SuggestionHelper.accept(tr, id);
-    } else {
-      SuggestionHelper.reject(tr, id);
-    }
-    if (!tr.docChanged) {
-      return false;
-    }
-    dispatch?.(tr.scrollIntoView());
-    return true;
-  };
+/** Options of the suggestion marks. */
+interface SuggestionOptions {
+  /** Called with the id of a suggestion when its text is clicked. */
+  onClickCommentMark?: (commentId: string) => void;
 }
 
-/** Text that a pending suggestion adds. */
-export class SuggestionInsertion extends Mark {
+/**
+ * Text that a pending suggestion adds. A click on the text of a suggestion
+ * focuses its comment thread, which has the same id.
+ */
+export class SuggestionInsertion extends Mark<SuggestionOptions> {
   get name() {
     return SuggestionMarkName.Insertion;
   }
@@ -61,12 +48,28 @@ export class SuggestionInsertion extends Mark {
   }
 
   commands() {
-    return {
-      acceptSuggestion: (id: string) => resolveSuggestion(true, id),
-      rejectSuggestion: (id: string) => resolveSuggestion(false, id),
-      acceptAllSuggestions: () => resolveSuggestion(true),
-      rejectAllSuggestions: () => resolveSuggestion(false),
-    };
+    return undefined;
+  }
+
+  get plugins() {
+    return [
+      new Plugin({
+        props: {
+          handleDOMEvents: {
+            mouseup: (_view, event: MouseEvent) => {
+              const element = getEventTargetElement(event)?.closest(
+                "[data-suggestion-id]"
+              );
+              const id = element?.getAttribute("data-suggestion-id");
+              if (id) {
+                this.options.onClickCommentMark?.(id);
+              }
+              return false;
+            },
+          },
+        },
+      }),
+    ];
   }
 
   toMarkdown() {

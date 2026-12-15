@@ -4,6 +4,7 @@ import { action, computed, observable } from "mobx";
 import { Pagination } from "@shared/constants";
 import type { CommentAnchor } from "@shared/editor/commands/comment";
 import type { ProsemirrorData, ReactionSummary } from "@shared/types";
+import { CommentKind } from "@shared/types";
 import User from "~/models/User";
 import { client } from "~/utils/ApiClient";
 import Document from "./Document";
@@ -89,6 +90,18 @@ class Comment extends Model {
   resolvedById: string | null;
 
   /**
+   * Whether the thread discusses a passage or suggests a change to it.
+   */
+  @observable
+  kind: CommentKind = CommentKind.Comment;
+
+  /**
+   * The name of the agent that wrote the comment for its author, if any.
+   */
+  @observable
+  agentName: string | null = null;
+
+  /**
    * Active reactions for this comment.
    *
    * Note: This contains just the emoji with the associated user-ids.
@@ -113,6 +126,14 @@ class Comment extends Model {
   @computed
   public get isResolved(): boolean {
     return !!this.resolvedAt || !!this.parentComment?.isResolved;
+  }
+
+  /**
+   * Whether the thread suggests a change, which can be accepted or rejected.
+   */
+  @computed
+  public get isSuggestion() {
+    return this.kind === CommentKind.Suggestion;
   }
 
   /**

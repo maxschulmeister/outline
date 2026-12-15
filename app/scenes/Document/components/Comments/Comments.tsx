@@ -70,7 +70,7 @@ function Comments() {
   )
     ? {
         type: CommentSortType.OrderInDocument,
-        referencedCommentIds: editor?.getComments().map((c) => c.id) ?? [],
+        referencedCommentIds: editor?.getThreadIds() ?? [],
       }
     : { type: CommentSortType.MostRecent };
 

@@ -57,7 +57,7 @@ export function useCommentMenuAction({
         name: `${t("Edit")}…`,
         icon: <EditIcon />,
         section: ActiveDocumentSection,
-        visible: can.update && !comment.isResolved,
+        visible: can.update && !comment.isResolved && !comment.isSuggestion,
         perform: onEdit,
       }),
       resolveCommentActionFactory({

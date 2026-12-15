@@ -1,5 +1,7 @@
 import copy from "copy-to-clipboard";
 import {
+  CheckmarkIcon,
+  CloseIcon,
   CopyIcon,
   DoneIcon,
   LinkIcon,
@@ -51,12 +53,46 @@ export const resolveCommentActionFactory = ({
     section: ActiveDocumentSection,
     icon: <DoneIcon outline />,
     visible: ({ stores }) =>
+      !comment.isSuggestion &&
       stores.policies.abilities(comment.id).resolve &&
       stores.policies.abilities(comment.documentId).update,
     perform: async ({ t }) => {
       await comment.resolve();
       onResolve();
       toast.success(t("Thread resolved"));
+    },
+  });
+
+/**
+ * Creates an action that accepts or rejects a suggestion: it changes the
+ * document and resolves the thread of the suggestion.
+ *
+ * @param options.comment the thread of the suggestion.
+ * @param options.accept whether to accept rather than reject it.
+ * @param options.onResolve changes the document.
+ * @returns the action.
+ */
+export const resolveSuggestionActionFactory = ({
+  comment,
+  accept,
+  onResolve,
+}: {
+  comment: Comment;
+  accept: boolean;
+  onResolve: () => void;
+}) =>
+  createAction({
+    name: ({ t }) => (accept ? t("Accept suggestion") : t("Reject suggestion")),
+    analyticsName: accept ? "Accept suggestion" : "Reject suggestion",
+    section: ActiveDocumentSection,
+    icon: accept ? <CheckmarkIcon /> : <CloseIcon />,
+    visible: ({ stores }) =>
+      comment.isSuggestion &&
+      stores.policies.abilities(comment.id).resolve &&
+      stores.policies.abilities(comment.documentId).update,
+    perform: async () => {
+      onResolve();
+      await comment.resolve();
     },
   });
 
@@ -73,6 +109,7 @@ export const unresolveCommentActionFactory = ({
     section: ActiveDocumentSection,
     icon: <DoneIcon outline />,
     visible: ({ stores }) =>
+      !comment.isSuggestion &&
       stores.policies.abilities(comment.id).unresolve &&
       stores.policies.abilities(comment.documentId).update,
     perform: async () => {

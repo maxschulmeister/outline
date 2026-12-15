@@ -1,6 +1,6 @@
 import { differenceInMilliseconds } from "date-fns";
 import { observer } from "mobx-react";
-import { DoneIcon } from "outline-icons";
+import { CheckmarkIcon, CloseIcon, DoneIcon } from "outline-icons";
 import { darken } from "polished";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
@@ -23,7 +23,10 @@ import { ResizingHeightContainer } from "~/components/ResizingHeightContainer";
 import Text from "~/components/Text";
 import Time from "~/components/Time";
 import Tooltip from "~/components/Tooltip";
-import { resolveCommentActionFactory } from "~/actions/definitions/comments";
+import {
+  resolveCommentActionFactory,
+  resolveSuggestionActionFactory,
+} from "~/actions/definitions/comments";
 import useBoolean from "~/hooks/useBoolean";
 import useCurrentUser from "~/hooks/useCurrentUser";
 import CommentMenu from "~/menus/CommentMenu";
@@ -89,6 +92,8 @@ type Props = {
   onUpdate?: (id: string, attrs: { resolved: boolean }) => void;
   /** Text to highlight at the top of the comment */
   highlightedText?: string;
+  /** Accepts or rejects the change, for the first comment of a suggestion */
+  onResolveSuggestion?: (accept: boolean) => void;
   /** Whether to force the comment into edit mode */
   forceEdit?: boolean;
   /** Callback when edit mode starts */
@@ -107,6 +112,7 @@ function CommentThreadItem({
   onDelete,
   onUpdate,
   highlightedText,
+  onResolveSuggestion,
   forceEdit,
   onEditStart,
   onEditEnd,
@@ -259,7 +265,16 @@ function CommentThreadItem({
         >
           {(showAuthor || showTime) && (
             <Meta size="xsmall" type="secondary">
-              {showAuthor && <em>{comment.createdBy.name}</em>}
+              {showAuthor && (
+                <em>
+                  {comment.agentName
+                    ? t("{{ agentName }} for {{ userName }}", {
+                        agentName: comment.agentName,
+                        userName: comment.createdBy.name,
+                      })
+                    : comment.createdBy.name}
+                </em>
+              )}
               {showAuthor && showTime && <> &middot; </>}
               {showTime && (
                 <Time dateTime={comment.createdAt} addSuffix shorten />
@@ -325,7 +340,14 @@ function CommentThreadItem({
               <Actions gap={4}>
                 {!comment.isResolved && (
                   <>
-                    {firstOfThread && (
+                    {firstOfThread && onResolveSuggestion && (
+                      <SuggestionButtons
+                        comment={comment}
+                        onResolve={onResolveSuggestion}
+                        onUpdate={handleUpdate}
+                      />
+                    )}
+                    {firstOfThread && !comment.isSuggestion && (
                       <ResolveButton
                         onUpdate={handleUpdate}
                         comment={comment}
@@ -379,6 +401,55 @@ const ResolveButton = ({
         <DoneIcon size={22} outline />
       </Action>
     </Tooltip>
+  );
+};
+
+const SuggestionButtons = ({
+  comment,
+  onResolve,
+  onUpdate,
+}: {
+  comment: Comment;
+  onResolve: (accept: boolean) => void;
+  onUpdate: (attrs: { resolved: boolean }) => void;
+}) => {
+  const { t } = useTranslation();
+
+  return (
+    <>
+      <Tooltip content={t("Reject suggestion")}>
+        <Action
+          as={NudeButton}
+          action={resolveSuggestionActionFactory({
+            comment,
+            accept: false,
+            onResolve: () => {
+              onResolve(false);
+              onUpdate({ resolved: true });
+            },
+          })}
+          $rounded
+        >
+          <CloseIcon size={22} />
+        </Action>
+      </Tooltip>
+      <Tooltip content={t("Accept suggestion")}>
+        <Action
+          as={NudeButton}
+          action={resolveSuggestionActionFactory({
+            comment,
+            accept: true,
+            onResolve: () => {
+              onResolve(true);
+              onUpdate({ resolved: true });
+            },
+          })}
+          $rounded
+        >
+          <CheckmarkIcon size={22} />
+        </Action>
+      </Tooltip>
+    </>
   );
 };
 

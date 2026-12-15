@@ -46,6 +46,10 @@ import { EditorStyleHelper } from "@shared/editor/styles/EditorStyleHelper";
 import { inputRules } from "@shared/editor/lib/inputRules";
 import type { MarkdownSerializer } from "@shared/editor/lib/markdown/serializer";
 import { isRemoteTransaction } from "@shared/editor/lib/multiplayer";
+import {
+  SuggestionHelper,
+  SuggestionMarkName,
+} from "@shared/editor/lib/SuggestionHelper";
 import textBetween from "@shared/editor/lib/textBetween";
 import { findNearestPos } from "@shared/editor/queries/findNearestPos";
 import { basicExtensions as extensions } from "@shared/editor/nodes";
@@ -974,7 +978,10 @@ export class Editor extends React.PureComponent<
       const hasComment =
         node.marks.some(
           (m) =>
-            m.type === state.schema.marks.comment && m.attrs.id === commentId
+            (m.type === state.schema.marks.comment ||
+              m.type.name === SuggestionMarkName.Insertion ||
+              m.type.name === SuggestionMarkName.Deletion) &&
+            m.attrs.id === commentId
         ) ||
         (isArray(node.attrs?.marks) &&
           (node.attrs.marks as ProsemirrorMark[]).some(
@@ -1000,6 +1007,56 @@ export class Editor extends React.PureComponent<
     if (commentPos !== undefined) {
       unfoldToggleBlocksAt(commentPos)(state, dispatch);
     }
+  };
+
+  /**
+   * Accepts or rejects a suggestion in the document. This works in read-only
+   * mode too, as reviewing a suggestion is allowed to users who can edit.
+   *
+   * @param id the id of the suggestion.
+   * @param accept whether to accept rather than reject it.
+   */
+  public resolveSuggestion = (id: string, accept: boolean) => {
+    const { state, dispatch } = this.view;
+    const tr = state.tr;
+    if (accept) {
+      SuggestionHelper.accept(tr, id);
+    } else {
+      SuggestionHelper.reject(tr, id);
+    }
+    if (tr.docChanged) {
+      dispatch(tr);
+    }
+  };
+
+  /**
+   * Returns the ids of the comment threads anchored in the document, comments
+   * and suggestions, in document order.
+   *
+   * @returns the ids of the threads.
+   */
+  public getThreadIds = () => {
+    const ids = new Set<string>();
+    this.view.state.doc.descendants((node) => {
+      node.marks.forEach((mark) => {
+        if (
+          mark.type.name === "comment" ||
+          mark.type.name === SuggestionMarkName.Insertion ||
+          mark.type.name === SuggestionMarkName.Deletion
+        ) {
+          ids.add(mark.attrs.id);
+        }
+      });
+      (isArray(node.attrs?.marks)
+        ? (node.attrs.marks as ProsemirrorMark[])
+        : []
+      ).forEach((mark) => {
+        if (mark.type === "comment" && typeof mark.attrs?.id === "string") {
+          ids.add(mark.attrs.id);
+        }
+      });
+    });
+    return [...ids];
   };
 
   /**
@@ -1286,6 +1343,10 @@ const StyledEditorContainer = styled(Styles)<{
         * {
           background: transparent !important;
         }
+      }
+      span[data-suggestion-id="${props.focusedCommentId}"] {
+        background: ${transparentize(0.8, props.theme.accent)};
+        border-radius: 4px;
       }
       a#comment-${props.focusedCommentId}
       ~ span.component-image
