@@ -6,6 +6,7 @@ import {
   WebStandardStreamableHTTPServerTransport,
 } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { SuggestionMessage } from "@shared/editor/lib/SuggestionHelper";
 import { Scope, TeamPreference, TextEditMode } from "@shared/types";
 import { AuthorizationError, ValidationError } from "@server/errors";
 import { createMcpServer } from "@server/mcp";
@@ -145,9 +146,15 @@ export async function callDocumentTool(
     options.agentName
   );
 
-  // MCP errors can contain internal exception messages, not just validation errors.
+  // MCP errors can contain internal exception messages, not just validation
+  // errors, so only the reasons a change cannot be suggested are passed on.
   if (!isCallToolResult(result) || result.isError) {
-    throw ValidationError("Document tool failed");
+    const [first] = isCallToolResult(result) ? result.content : [];
+    const message = first?.type === "text" ? first.text : undefined;
+    throw ValidationError(
+      suggestionMessages.find((item) => item === message) ??
+        "Document tool failed"
+    );
   }
   const [metadata, text] = result.content.filter(
     (block) => block.type === "text"
@@ -220,6 +227,9 @@ async function dispatch(
     await server.close();
   }
 }
+
+/** The reasons a change cannot be made or suggested, which agents may read. */
+const suggestionMessages: string[] = Object.values(SuggestionMessage);
 
 /** How the agent edits documents, and the name its suggestions show. */
 interface AgentOptions {

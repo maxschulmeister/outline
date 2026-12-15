@@ -12,6 +12,7 @@ import { HeadingSlugger } from "@shared/editor/lib/headingToSlug";
 import {
   SuggestionError,
   SuggestionHelper,
+  SuggestionMessage,
 } from "@shared/editor/lib/SuggestionHelper";
 import textBetween from "@shared/editor/lib/textBetween";
 import { withTrailingNode } from "@shared/editor/lib/trailingNode";
@@ -741,9 +742,7 @@ export class DocumentHelper {
     let doc: Node;
 
     if (editMode === TextEditMode.Replace && hasSuggestions) {
-      throw ValidationError(
-        "The document has a pending suggestion. Ask the user to accept or reject it before replacing the whole document."
-      );
+      throw ValidationError(SuggestionMessage.PendingDocument);
     }
 
     if (editMode === TextEditMode.Patch) {
@@ -768,9 +767,7 @@ export class DocumentHelper {
         hasSuggestions &&
         DocumentHelper.overlapsSuggestion(markdown, matchIndex, matchEnd)
       ) {
-        throw ValidationError(
-          "The text has a pending suggestion. Ask the user to accept or reject it before changing this text."
-        );
+        throw ValidationError(SuggestionMessage.PendingText);
       }
 
       // Find which top-level blocks overlap the matched range
@@ -885,8 +882,8 @@ export class DocumentHelper {
         }
         throw ValidationError(
           err.reason === "overlap"
-            ? "The text has a pending suggestion. Ask the user to accept or reject it before changing this text."
-            : "This change cannot be suggested, as it adds or removes a block without text, such as a divider, an image block or an embed. Suggest the other changes separately."
+            ? SuggestionMessage.PendingText
+            : SuggestionMessage.Unsupported
         );
       }
     }

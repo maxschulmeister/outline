@@ -146,6 +146,29 @@ describe("callDocumentTool", () => {
     expect(document.text).toBe(expected);
   });
 
+  it("tells the agent why a change cannot be suggested, but hides other failures", async () => {
+    const { user, document } = await setup();
+
+    await expect(
+      callDocumentTool(
+        user,
+        document.id,
+        true,
+        "update_document",
+        { editMode: "append", text: "---" },
+        { suggest: true }
+      )
+    ).rejects.toMatchObject({
+      message: expect.stringContaining("cannot be suggested"),
+    });
+    await expect(
+      callDocumentTool(user, document.id, true, "update_document", {
+        ...patch,
+        findText: "missing",
+      })
+    ).rejects.toMatchObject({ message: "Document tool failed" });
+  });
+
   it("replaces, appends, and prepends document content including empty documents", async () => {
     const user = await buildUser();
     const document = await buildDocument({

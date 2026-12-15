@@ -11,6 +11,22 @@ export const SuggestionMarkName = {
   Deletion: "suggestion_deletion",
 } as const;
 
+/**
+ * Why a change cannot be made while a suggestion is pending, or cannot be
+ * suggested, written for the agents that make changes.
+ */
+export const SuggestionMessage = {
+  /** The text to change has a pending suggestion. */
+  PendingText:
+    "The text has a pending suggestion. Ask the user to accept or reject it before changing this text.",
+  /** The document to replace has a pending suggestion. */
+  PendingDocument:
+    "The document has a pending suggestion. Ask the user to accept or reject it before replacing the whole document.",
+  /** The change adds or removes a block that has no text to mark. */
+  Unsupported:
+    "This change cannot be suggested, as it adds or removes a block without text, such as a divider, an image block or an embed. Suggest the other changes separately.",
+} as const;
+
 /** Why a change cannot be shown as a suggestion. */
 export type SuggestionErrorReason = "overlap" | "unsupported";
 
