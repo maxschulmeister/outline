@@ -275,6 +275,15 @@ describe("SuggestionHelper.excerpt", () => {
     });
   });
 
+  it("leaves out a side that only changes whitespace", () => {
+    const doc = suggest(
+      "Sales, marketing and accounting in one view.",
+      "Sales, marketing, inventory and accounting in one view, updated daily."
+    );
+    const excerpt = SuggestionHelper.excerpt(doc, id);
+    expect(() => Node.fromJSON(schema, excerpt)).not.toThrow();
+  });
+
   it("shortens long changes", () => {
     const long = "word ".repeat(200).trim();
     const doc = suggest("Short.", long);

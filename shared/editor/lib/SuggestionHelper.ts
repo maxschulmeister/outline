@@ -228,11 +228,15 @@ export class SuggestionHelper {
       SuggestionMarkName.Deletion,
       SuggestionMarkName.Insertion,
     ]) {
+      // A side that only changes whitespace has no text to show.
       const side = sides.get(name);
-      if (!side) {
+      const text = side?.parts
+        .map((part) => part.trim())
+        .filter(Boolean)
+        .join(" \u2026 ");
+      if (!side || !text) {
         continue;
       }
-      const text = side.parts.map((part) => part.trim()).join(" \u2026 ");
       content.push({
         type: "paragraph",
         content: [
