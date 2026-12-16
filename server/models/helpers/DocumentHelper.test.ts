@@ -146,7 +146,7 @@ describe("DocumentHelper", () => {
         TextEditMode.Patch,
         "two",
         undefined,
-        "a3b5c7d9-0000-4000-8000-000000000001"
+        { id: "a3b5c7d9-0000-4000-8000-000000000001", color: null }
       );
       return document;
     }

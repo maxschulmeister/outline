@@ -139,6 +139,19 @@ function CommentThread({
     setFocusedCommentId(thread.id);
   };
 
+  // Hovering a suggestion highlights its text in the document.
+  const handleMouseEnter = () => {
+    if (thread.isSuggestion) {
+      editor?.setHoveredCommentId(thread.id);
+    }
+  };
+
+  const handleMouseLeave = () => {
+    if (thread.isSuggestion) {
+      editor?.setHoveredCommentId(null);
+    }
+  };
+
   const handleClickExpand = (ev: React.SyntheticEvent) => {
     ev.stopPropagation();
     setCollapse(null);
@@ -256,6 +269,8 @@ function CommentThread({
       $focused={focused}
       $recessed={recessed}
       onClick={handleClickThread}
+      onMouseEnter={handleMouseEnter}
+      onMouseLeave={handleMouseLeave}
     >
       {/* The entrance transform lives on an inner element so it does not
           conflict with the layout projection transform on Thread, which

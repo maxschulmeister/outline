@@ -1,5 +1,6 @@
 import type { MarkSpec } from "prosemirror-model";
 import { Plugin } from "prosemirror-state";
+import { validateColorHex } from "../../utils/color";
 import { getEventTargetElement } from "../lib/eventTarget";
 import { SuggestionMarkName } from "../lib/SuggestionHelper";
 import { EditorStyleHelper } from "../styles/EditorStyleHelper";
@@ -15,6 +16,8 @@ function suggestionSchema(className: string): MarkSpec {
   return {
     attrs: {
       id: { validate: "string" },
+      /** The color of the author of the suggestion. */
+      color: { default: null, validate: "string|null" },
     },
 
     // Suggestions may overlap other marks of their type, as comments do, so
@@ -23,7 +26,16 @@ function suggestionSchema(className: string): MarkSpec {
     inclusive: false,
     toDOM: (mark) => [
       "span",
-      { class: className, "data-suggestion-id": mark.attrs.id },
+      {
+        class: className,
+        "data-suggestion-id": mark.attrs.id,
+        // The color is written into a style, so only a hex color is used.
+        style:
+          typeof mark.attrs.color === "string" &&
+          validateColorHex(mark.attrs.color)
+            ? `--suggestion-color: ${mark.attrs.color}`
+            : undefined,
+      },
     ],
   };
 }

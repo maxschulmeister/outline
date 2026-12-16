@@ -1183,34 +1183,55 @@ th .image .${EditorStyleHelper.imageWrapper} img {
   display: none !important;
 }
 
-// Rewrites and suggestions look the same: the text they remove is dimmed, and
-// the text they add follows it, tinted in the accent color.
 .${EditorStyleHelper.rewriteRemoved},
-.${EditorStyleHelper.rewriteRemoved} *,
-.${EditorStyleHelper.suggestionDeletion},
-.${EditorStyleHelper.suggestionDeletion} * {
+.${EditorStyleHelper.rewriteRemoved} * {
   color: ${props.theme.textTertiary};
 }
 
-// A rewrite, the passage that waits for it and suggested text are tinted in
-// the accent color, as they are not in the document yet.
+// A rewrite and the passage that waits for it are tinted in the accent color,
+// as they are not in the document yet.
 .${EditorStyleHelper.rewrite},
-.${EditorStyleHelper.rewriteOriginal},
-.${EditorStyleHelper.suggestionInsertion} {
+.${EditorStyleHelper.rewriteOriginal} {
   background: ${transparentize(0.9, props.theme.accent)};
   border-radius: 4px;
 }
 
 .${EditorStyleHelper.rewrite},
-.${EditorStyleHelper.rewrite} *,
-.${EditorStyleHelper.suggestionInsertion},
-.${EditorStyleHelper.suggestionInsertion} * {
+.${EditorStyleHelper.rewrite} * {
   color: ${props.theme.accent};
 }
 
-span.${EditorStyleHelper.rewrite},
-.${EditorStyleHelper.suggestionDeletion} + .${EditorStyleHelper.suggestionInsertion} {
+span.${EditorStyleHelper.rewrite} {
   margin-inline-start: 4px;
+}
+
+// A suggestion is one block in the color of its author, underlined, with the
+// text it removes dimmed in front of the text it adds.
+.${EditorStyleHelper.suggestionDeletion},
+.${EditorStyleHelper.suggestionInsertion} {
+  --suggestion-line: var(--suggestion-color, ${props.theme.accent});
+  background: color-mix(in srgb, var(--suggestion-line) 16%, transparent);
+  box-shadow: inset 0 -1.5px 0 var(--suggestion-line);
+  border-radius: 4px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.${EditorStyleHelper.suggestionDeletion},
+.${EditorStyleHelper.suggestionDeletion} * {
+  color: ${props.theme.textTertiary};
+}
+
+// The removed and the added text of a suggestion join into one block.
+.${EditorStyleHelper.suggestionDeletion}:has(+ .${EditorStyleHelper.suggestionInsertion}) {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.${EditorStyleHelper.suggestionDeletion} + .${EditorStyleHelper.suggestionInsertion} {
+  padding-inline-start: 4px;
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
 }
 
 .image-icon {

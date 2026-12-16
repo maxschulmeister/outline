@@ -11,6 +11,7 @@ import EventBoundary from "@shared/components/EventBoundary";
 import { s, hover } from "@shared/styles";
 import type { ProsemirrorData } from "@shared/types";
 import { CommentResolution } from "@shared/types";
+import { EditorStyleHelper } from "@shared/editor/styles/EditorStyleHelper";
 import { dateToRelative } from "@shared/utils/date";
 import { Minute } from "@shared/utils/time";
 import type Comment from "~/models/Comment";
@@ -476,6 +477,15 @@ const StyledCommentEditor = styled(CommentEditor)`
 
   .mention {
     background: ${(props) => darken(0.05, props.theme.mentionBackground)};
+  }
+
+  // The change of a suggestion reads as plain lines: the old text dimmed above
+  // the new text. Its block in the document has the color.
+  .${EditorStyleHelper.suggestionDeletion},
+  .${EditorStyleHelper.suggestionInsertion} {
+    background: none;
+    box-shadow: none;
+    padding: 0;
   }
 `;
 

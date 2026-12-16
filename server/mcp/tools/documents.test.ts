@@ -1,6 +1,7 @@
 import { faker } from "@faker-js/faker";
 import { DeprecationValidation } from "@shared/validations";
 import { SuggestionHelper } from "@shared/editor/lib/SuggestionHelper";
+import { stringToColor } from "@shared/utils/color";
 import {
   CollectionPermission,
   CommentKind,
@@ -1829,7 +1830,10 @@ describe("update_document with suggest", () => {
     );
     expect(comments[0].createdById).toEqual(user.id);
     expect(comments[0].toPlainText()).toEqual(
-      "Financial Analytics and financial"
+      "Financial\nAnalytics and financial"
+    );
+    expect(JSON.stringify(comments[0].data)).toContain(
+      `"color":"${stringToColor("Claude")}"`
     );
     expect(
       SuggestionHelper.ids(DocumentHelper.toProsemirror(document))

@@ -237,11 +237,17 @@ describe("suggestions in collaborative editing", () => {
 });
 
 describe("SuggestionHelper.excerpt", () => {
-  it("describes the change of a suggestion, block by block", () => {
-    const doc = suggest(
-      "Eyebrow: Financial planning\n\nKeep this.",
-      "Eyebrow: Analytics and financial planning\n\nKeep this.\n\nNew line."
+  it("describes the old text above the new text, in the author's color", () => {
+    const color = "#e5456d";
+    const doc = SuggestionHelper.build(
+      parser.parse("Eyebrow: Financial planning\n\nKeep this."),
+      parser.parse(
+        "Eyebrow: Analytics and financial planning\n\nKeep this.\n\nNew line."
+      ),
+      id,
+      color
     );
+    const attrs = { id, color };
     expect(SuggestionHelper.excerpt(doc, id)).toEqual({
       type: "doc",
       content: [
@@ -251,13 +257,7 @@ describe("SuggestionHelper.excerpt", () => {
             {
               type: "text",
               text: "Financial",
-              marks: [{ type: "suggestion_deletion", attrs: { id } }],
-            },
-            { type: "text", text: " " },
-            {
-              type: "text",
-              text: "Analytics and financial",
-              marks: [{ type: "suggestion_insertion", attrs: { id } }],
+              marks: [{ type: "suggestion_deletion", attrs }],
             },
           ],
         },
@@ -266,8 +266,8 @@ describe("SuggestionHelper.excerpt", () => {
           content: [
             {
               type: "text",
-              text: "New line.",
-              marks: [{ type: "suggestion_insertion", attrs: { id } }],
+              text: "Analytics and financial … New line.",
+              marks: [{ type: "suggestion_insertion", attrs }],
             },
           ],
         },

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { difference } from "es-toolkit";
 import { SuggestionHelper } from "@shared/editor/lib/SuggestionHelper";
+import { stringToColor } from "@shared/utils/color";
 import type { DocumentPreferences, TextEditMode } from "@shared/types";
 import { CommentKind } from "@shared/types";
 import { DocumentConflictError, ValidationError } from "@server/errors";
@@ -116,6 +117,15 @@ export default async function documentUpdater(
       findText,
       user.id,
       suggestionId
+        ? {
+            id: suggestionId,
+            // A suggestion has the color of the agent that made it, which its
+            // avatar has too, or of the user.
+            color: suggestion?.agentName
+              ? stringToColor(suggestion.agentName)
+              : user.color,
+          }
+        : undefined
     );
   }
 

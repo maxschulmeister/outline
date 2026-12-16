@@ -723,8 +723,8 @@ export class DocumentHelper {
    * @param editMode The edit mode to use: "replace" (default), "append", "prepend", or "patch"
    * @param findText The markdown text to find when using "patch" edit mode
    * @param actorId the authenticated writer to attribute new mentions to.
-   * @param suggestionId the id of a suggestion to make of the change, instead
-   * of applying it.
+   * @param suggestion the id and the author's color of a suggestion to make
+   * of the change, instead of applying it.
    * @returns The document
    * @throws ValidationError if the change touches a pending suggestion, or
    * cannot be suggested.
@@ -735,7 +735,7 @@ export class DocumentHelper {
     editMode: TextEditMode = TextEditMode.Replace,
     findText?: string,
     actorId?: string,
-    suggestionId?: string
+    suggestion?: { id: string; color: string | null }
   ) {
     const currentDoc = DocumentHelper.toProsemirror(document);
     const hasSuggestions = SuggestionHelper.ids(currentDoc).length > 0;
@@ -873,9 +873,14 @@ export class DocumentHelper {
       doc = parser.parse(text);
     }
 
-    if (suggestionId) {
+    if (suggestion) {
       try {
-        doc = SuggestionHelper.build(currentDoc, doc, suggestionId);
+        doc = SuggestionHelper.build(
+          currentDoc,
+          doc,
+          suggestion.id,
+          suggestion.color
+        );
       } catch (err) {
         if (!(err instanceof SuggestionError)) {
           throw err;

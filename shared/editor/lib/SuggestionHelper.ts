@@ -61,11 +61,17 @@ export class SuggestionHelper {
    * @param before the current document, which may have other suggestions.
    * @param after the changed document.
    * @param id the id of the suggestion.
+   * @param color the color of the author of the suggestion.
    * @returns the current document with the change as a suggestion, or the
    * current document when nothing changed.
    * @throws SuggestionError if the change cannot be shown as a suggestion.
    */
-  public static build(before: Node, after: Node, id: string): Node {
+  public static build(
+    before: Node,
+    after: Node,
+    id: string,
+    color: string | null = null
+  ): Node {
     if (before.eq(after)) {
       return before;
     }
@@ -76,8 +82,8 @@ export class SuggestionHelper {
       throw new SuggestionError("unsupported");
     }
     const merger = new Merger(
-      insertion.create({ id }),
-      deletion.create({ id })
+      insertion.create({ id, color }),
+      deletion.create({ id, color })
     );
     const content = merger.mergeContent(before.content, after.content);
     if (!before.type.validContent(content)) {
@@ -180,66 +186,68 @@ export class SuggestionHelper {
   }
 
   /**
-   * Describes the change of a suggestion as plain text with suggestion marks,
-   * a paragraph for each block it changes, shortened to a preview.
+   * Describes the change of a suggestion as a preview: the text it removes
+   * above the text it adds, with their suggestion marks. Separate parts of the
+   * change are joined with an ellipsis, and long text is shortened.
    *
    * @param doc the document with the suggestion.
    * @param id the suggestion.
    * @returns the description, as a document.
    */
   public static excerpt(doc: Node, id: string): ProsemirrorData {
-    const paragraphs: ProsemirrorData[] = [];
-    let remaining = excerptLength;
+    // The parts of each side of the change, in order, and the mark of a side.
+    const sides = new Map<string, { parts: string[]; mark: Mark }>();
+    let previous: { name: string; end: number } | undefined;
 
-    doc.descendants((node) => {
-      if (!node.isTextblock || remaining <= 0) {
-        return remaining > 0;
+    doc.descendants((node, pos) => {
+      if (!node.isInline) {
+        return true;
       }
+      const mark = node.marks.find(
+        (item) => isSuggestion(item) && item.attrs.id === id
+      );
+      const text = node.isText ? node.text : node.textContent;
+      if (!mark || !text) {
+        return false;
+      }
+      const side = sides.get(mark.type.name) ?? { parts: [], mark };
+      sides.set(mark.type.name, side);
 
-      // Runs of text with the same mark, in order.
-      const runs: { name: string; text: string }[] = [];
-      node.forEach((child) => {
-        const mark = child.marks.find(
-          (item) => isSuggestion(item) && item.attrs.id === id
-        );
-        const text = child.isText ? child.text : child.textContent;
-        if (!mark || !text) {
-          return;
-        }
-        const last = runs[runs.length - 1];
-        if (last?.name === mark.type.name) {
-          last.text += text;
-        } else {
-          runs.push({ name: mark.type.name, text });
-        }
-      });
-
-      const content: ProsemirrorData[] = [];
-      for (const run of runs) {
-        if (remaining <= 0) {
-          break;
-        }
-        if (content.length) {
-          content.push({ type: "text", text: " " });
-        }
-        const text =
-          run.text.length > remaining
-            ? `${run.text.slice(0, remaining).trimEnd()}…`
-            : run.text;
-        remaining -= run.text.length;
-        content.push({
-          type: "text",
-          text,
-          marks: [{ type: run.name, attrs: { id } }],
-        });
+      // Text that continues the previous part of the same side joins it.
+      if (previous?.name === mark.type.name && previous.end === pos) {
+        side.parts[side.parts.length - 1] += text;
+      } else {
+        side.parts.push(text);
       }
-      if (content.length) {
-        paragraphs.push({ type: "paragraph", content });
-      }
+      previous = { name: mark.type.name, end: pos + node.nodeSize };
       return false;
     });
 
-    return { type: "doc", content: paragraphs };
+    const content: ProsemirrorData[] = [];
+    for (const name of [
+      SuggestionMarkName.Deletion,
+      SuggestionMarkName.Insertion,
+    ]) {
+      const side = sides.get(name);
+      if (!side) {
+        continue;
+      }
+      const text = side.parts.map((part) => part.trim()).join(" \u2026 ");
+      content.push({
+        type: "paragraph",
+        content: [
+          {
+            type: "text",
+            text:
+              text.length > excerptLength
+                ? `${text.slice(0, excerptLength).trimEnd()}\u2026`
+                : text,
+            marks: [side.mark.toJSON()],
+          },
+        ],
+      });
+    }
+    return { type: "doc", content };
   }
 
   /**

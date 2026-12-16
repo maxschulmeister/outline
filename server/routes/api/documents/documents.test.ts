@@ -4811,7 +4811,7 @@ describe("#documents.templatize", () => {
       TextEditMode.Patch,
       "two",
       undefined,
-      faker.string.uuid()
+      { id: faker.string.uuid(), color: null }
     );
     await document.save();
 
