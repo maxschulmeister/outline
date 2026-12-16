@@ -1205,31 +1205,35 @@ span.${EditorStyleHelper.rewrite} {
   margin-inline-start: 4px;
 }
 
-// A suggestion is one block in the color of its author, underlined, with the
-// text it removes dimmed in front of the text it adds.
+// A suggestion is one block, lightly filled in the color of its author, with
+// the text it removes softened in front of the text it adds. Its border is
+// transparent until the suggestion is focused, so focusing does not move text.
 .${EditorStyleHelper.suggestionDeletion},
 .${EditorStyleHelper.suggestionInsertion} {
   --suggestion-line: var(--suggestion-color, ${props.theme.accent});
-  background: color-mix(in srgb, var(--suggestion-line) 16%, transparent);
-  box-shadow: inset 0 -1.5px 0 var(--suggestion-line);
-  border-radius: 4px;
+  background: color-mix(in srgb, var(--suggestion-line) 10%, transparent);
+  border: 1px solid transparent;
+  border-radius: 5px;
+  padding-inline: 4px;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
 }
 
 .${EditorStyleHelper.suggestionDeletion},
 .${EditorStyleHelper.suggestionDeletion} * {
-  color: ${props.theme.textTertiary};
+  color: ${transparentize(0.42, props.theme.text)};
 }
 
 // The removed and the added text of a suggestion join into one block.
 .${EditorStyleHelper.suggestionDeletion}:has(+ .${EditorStyleHelper.suggestionInsertion}) {
+  border-inline-end: 0;
   border-start-end-radius: 0;
   border-end-end-radius: 0;
 }
 
 .${EditorStyleHelper.suggestionDeletion} + .${EditorStyleHelper.suggestionInsertion} {
-  padding-inline-start: 4px;
+  border-inline-start: 0;
+  padding-inline-start: 0;
   border-start-start-radius: 0;
   border-end-start-radius: 0;
 }

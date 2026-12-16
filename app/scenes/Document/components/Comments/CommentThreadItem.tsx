@@ -484,7 +484,7 @@ const StyledCommentEditor = styled(CommentEditor)`
   .${EditorStyleHelper.suggestionDeletion},
   .${EditorStyleHelper.suggestionInsertion} {
     background: none;
-    box-shadow: none;
+    border: 0;
     padding: 0;
   }
 `;

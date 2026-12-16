@@ -1348,7 +1348,8 @@ const StyledEditorContainer = styled(Styles)<{
         }
       }
       span[data-suggestion-id="${props.focusedCommentId}"] {
-        background: color-mix(in srgb, var(--suggestion-line) 32%, transparent);
+        background: color-mix(in srgb, var(--suggestion-line) 20%, transparent);
+        border-color: var(--suggestion-line);
       }
       a#comment-${props.focusedCommentId}
       ~ span.component-image
@@ -1362,7 +1363,7 @@ const StyledEditorContainer = styled(Styles)<{
     props.hoveredCommentId !== props.focusedCommentId &&
     css`
       span[data-suggestion-id="${props.hoveredCommentId}"] {
-        background: color-mix(in srgb, var(--suggestion-line) 26%, transparent);
+        background: color-mix(in srgb, var(--suggestion-line) 16%, transparent);
       }
 
       span#comment-${props.hoveredCommentId} {
