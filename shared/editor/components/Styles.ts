@@ -4,7 +4,7 @@ import styled, { css, keyframes } from "styled-components";
 import { HEADER_HEIGHT } from "../../constants";
 import { breakpoints, hover } from "../../styles";
 import { light } from "../../styles/theme";
-import { blendColors } from "../../utils/color";
+import { blendColors, suggestionColorRules } from "../../utils/color";
 import { EditorStyleHelper } from "../styles/EditorStyleHelper";
 import { videoStyle } from "./Video";
 
@@ -1205,23 +1205,43 @@ span.${EditorStyleHelper.rewrite} {
   margin-inline-start: 4px;
 }
 
-// A suggestion is one block, lightly filled in the color of its author, with
-// the text it removes softened in front of the text it adds. Its border is
-// transparent until the suggestion is focused, so focusing does not move text.
+// A suggestion is one block in a muted tint of its author's light or dark
+// scale, with neutral document text (softened on the removed side). Focusing
+// deepens the tint to step 3 and adds a step 8 border; the border is
+// transparent at rest so focusing does not shift text.
 .${EditorStyleHelper.suggestionDeletion},
 .${EditorStyleHelper.suggestionInsertion} {
   --suggestion-line: var(--suggestion-color, ${props.theme.accent});
-  background: color-mix(in srgb, var(--suggestion-line) 10%, transparent);
-  border: 1px solid transparent;
+  --suggestion-surface: color-mix(
+    in srgb,
+    var(--suggestion-line) ${props.theme.isDark ? "10%" : "8%"},
+    transparent
+  );
+  --suggestion-surface-hover: color-mix(
+    in srgb,
+    var(--suggestion-line) ${props.theme.isDark ? "16%" : "14%"},
+    transparent
+  );
+  --suggestion-surface-active: color-mix(
+    in srgb,
+    var(--suggestion-line) ${props.theme.isDark ? "20%" : "16%"},
+    transparent
+  );
+  --suggestion-border: var(--suggestion-line);
+
+  background: var(--suggestion-surface);
+  border: 1.5px solid transparent;
   border-radius: 5px;
-  padding-inline: 4px;
+  padding: 1px 5px;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
 }
 
+${suggestionColorRules(props.theme.isDark)}
+
 .${EditorStyleHelper.suggestionDeletion},
 .${EditorStyleHelper.suggestionDeletion} * {
-  color: ${transparentize(0.42, props.theme.text)};
+  color: ${transparentize(0.48, props.theme.text)};
 }
 
 // The removed and the added text of a suggestion join into one block.

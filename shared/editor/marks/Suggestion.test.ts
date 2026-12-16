@@ -27,13 +27,23 @@ function render(color: string | null) {
 // Rendering needs a DOM.
 describe.runIf(typeof document !== "undefined")("suggestion marks", () => {
   it("color the suggestion in the color of its author", () => {
-    expect(
-      render("#e5456d")?.style.getPropertyValue("--suggestion-color")
-    ).toBe("#e5456d");
+    const el = render("#e5456d");
+    expect(el?.style.getPropertyValue("--suggestion-color")).toBe("#e5456d");
+    expect(el?.getAttribute("data-suggestion-color")).toBe("pink");
+  });
+
+  it("omit the palette key for a custom hex outside the author palette", () => {
+    const el = render("#123456");
+    expect(el?.style.getPropertyValue("--suggestion-color")).toBe("#123456");
+    expect(el?.getAttribute("data-suggestion-color")).toBeNull();
   });
 
   it("ignore a color that is not a hex color", () => {
     expect(render("red;background:url(x)")?.getAttribute("style")).toBeNull();
+    expect(
+      render("red;background:url(x)")?.getAttribute("data-suggestion-color")
+    ).toBeNull();
     expect(render(null)?.getAttribute("style")).toBeNull();
+    expect(render(null)?.getAttribute("data-suggestion-color")).toBeNull();
   });
 });

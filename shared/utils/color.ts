@@ -3,18 +3,194 @@ import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import { getContrast, getLuminance, parseToHsl, parseToRgb } from "polished";
 import type { RgbaColor } from "polished/lib/types/color";
 
-// fihub: the distinct hues of fihub/theme/palette.ts, without cyan. The server
-// reads this file directly, so the values are repeated here;
-// fihub/theme/palette.test.ts keeps them in sync.
-export const palette = [
-  "#ff9300",
-  "#b5bb00",
-  "#26a675",
-  "#6958d1",
-  "#ab4aba",
-  "#60c5ae",
-  "#e5456d",
+/** The key of an author palette hue used for suggestion styling. */
+export type SuggestionColorKey =
+  | "orange"
+  | "lime"
+  | "green"
+  | "violet"
+  | "purple"
+  | "teal"
+  | "pink";
+
+/** Theme-specific steps for a suggestion block, matching the anilume scale. */
+export interface SuggestionColorSteps {
+  /** Rest fill (muted half-chroma tint at neutral step 3 lightness). */
+  surface: string;
+  /** Hovered fill. */
+  surfaceHover: string;
+  /** Focused fill (anilume step 3). */
+  surfaceActive: string;
+  /** Focused border (anilume step 8). */
+  border: string;
+}
+
+/** Light and dark suggestion steps for one author palette hue. */
+export interface SuggestionColorScale {
+  /** The hue key written to `data-suggestion-color`. */
+  key: SuggestionColorKey;
+  /** The distinct hue stored on the author and suggestion mark. */
+  hex: string;
+  /** Steps for light themes. */
+  light: SuggestionColorSteps;
+  /** Steps for dark themes. */
+  dark: SuggestionColorSteps;
+}
+
+// fihub: the distinct hues of fihub/theme/palette.ts, without cyan, paired with
+// muted OKLCH surface steps and anilume step 3 / step 8 focus tokens. The
+// server reads this file directly, so the values are repeated here;
+// fihub/theme/palette.test.ts keeps `palette` in sync.
+export const suggestionColorScales: readonly SuggestionColorScale[] = [
+  {
+    key: "orange",
+    hex: "#ff9300",
+    light: {
+      surface: "#faeee4",
+      surfaceHover: "#f9e4d3",
+      surfaceActive: "#ffeee0",
+      border: "#e19650",
+    },
+    dark: {
+      surface: "#2c2118",
+      surfaceHover: "#3b2715",
+      surfaceActive: "#381f06",
+      border: "#9a5a13",
+    },
+  },
+  {
+    key: "lime",
+    hex: "#b5bb00",
+    light: {
+      surface: "#f0f2e4",
+      surfaceHover: "#e8ebd3",
+      surfaceActive: "#f1f5d3",
+      border: "#abb14c",
+    },
+    dark: {
+      surface: "#242517",
+      surfaceHover: "#2c2e14",
+      surfaceActive: "#272804",
+      border: "#6e7207",
+    },
+  },
+  {
+    key: "green",
+    hex: "#26a675",
+    light: {
+      surface: "#e6f4ec",
+      surfaceHover: "#d7f0e2",
+      surfaceActive: "#ddf9ea",
+      border: "#52c291",
+    },
+    dark: {
+      surface: "#192720",
+      surfaceHover: "#163225",
+      surfaceActive: "#052e1e",
+      border: "#058057",
+    },
+  },
+  {
+    key: "violet",
+    hex: "#6958d1",
+    light: {
+      surface: "#eeeffc",
+      surfaceHover: "#e6e6fe",
+      surfaceActive: "#eff0ff",
+      border: "#a29df5",
+    },
+    dark: {
+      surface: "#22222f",
+      surfaceHover: "#2a2940",
+      surfaceActive: "#24223f",
+      border: "#6660ab",
+    },
+  },
+  {
+    key: "purple",
+    hex: "#ab4aba",
+    light: {
+      surface: "#f6ecf7",
+      surfaceHover: "#f3e2f6",
+      surfaceActive: "#fceaff",
+      border: "#ce8ed8",
+    },
+    dark: {
+      surface: "#29202a",
+      surfaceHover: "#362538",
+      surfaceActive: "#321c35",
+      border: "#8a5393",
+    },
+  },
+  {
+    key: "teal",
+    hex: "#60c5ae",
+    light: {
+      surface: "#e4f4f0",
+      surfaceHover: "#d3f0e8",
+      surfaceActive: "#d9faf0",
+      border: "#33c3a7",
+    },
+    dark: {
+      surface: "#172723",
+      surfaceHover: "#11332b",
+      surfaceActive: "#002e25",
+      border: "#007e6a",
+    },
+  },
+  {
+    key: "pink",
+    hex: "#e5456d",
+    light: {
+      surface: "#fcebed",
+      surfaceHover: "#fde0e3",
+      surfaceActive: "#ffecee",
+      border: "#ec8697",
+    },
+    dark: {
+      surface: "#2e1f21",
+      surfaceHover: "#3e2327",
+      surfaceActive: "#3c1a20",
+      border: "#a24c5c",
+    },
+  },
 ];
+
+export const palette = suggestionColorScales.map((color) => color.hex);
+
+/**
+ * Finds the author palette key for a stored hex color, if it belongs to the
+ * distinct palette.
+ *
+ * @param color - the stored hex color.
+ * @returns the palette hue key, or undefined if not in the palette.
+ */
+export const findSuggestionColorKey = (
+  color: string
+): SuggestionColorKey | undefined => {
+  const normalized = color.toLowerCase();
+  return suggestionColorScales.find((entry) => entry.hex === normalized)?.key;
+};
+
+/**
+ * Returns CSS rules that bind suggestion surface and border custom properties
+ * for each author palette hue in the active theme.
+ *
+ * @param isDark - whether the current theme is dark.
+ * @returns the CSS rules.
+ */
+export const suggestionColorRules = (isDark: boolean): string =>
+  suggestionColorScales
+    .map((entry) => {
+      const steps = isDark ? entry.dark : entry.light;
+      return `[data-suggestion-color="${entry.key}"] {
+  --suggestion-surface: ${steps.surface};
+  --suggestion-surface-hover: ${steps.surfaceHover};
+  --suggestion-surface-active: ${steps.surfaceActive};
+  --suggestion-border: ${steps.border};
+}`;
+    })
+    .join("\n");
 
 export const validateColorHex = (color: string) =>
   /^#(?:[0-9A-F]{3,4}|[0-9A-F]{6}|[0-9A-F]{8})$/i.test(color);

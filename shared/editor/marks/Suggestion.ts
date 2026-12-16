@@ -1,6 +1,6 @@
 import type { MarkSpec } from "prosemirror-model";
 import { Plugin } from "prosemirror-state";
-import { validateColorHex } from "../../utils/color";
+import { findSuggestionColorKey, validateColorHex } from "../../utils/color";
 import { getEventTargetElement } from "../lib/eventTarget";
 import { SuggestionMarkName } from "../lib/SuggestionHelper";
 import { EditorStyleHelper } from "../styles/EditorStyleHelper";
@@ -24,19 +24,25 @@ function suggestionSchema(className: string): MarkSpec {
     // collaborative editing keeps each of them.
     excludes: "",
     inclusive: false,
-    toDOM: (mark) => [
-      "span",
-      {
-        class: className,
-        "data-suggestion-id": mark.attrs.id,
-        // The color is written into a style, so only a hex color is used.
-        style:
-          typeof mark.attrs.color === "string" &&
-          validateColorHex(mark.attrs.color)
-            ? `--suggestion-color: ${mark.attrs.color}`
-            : undefined,
-      },
-    ],
+    toDOM: (mark) => {
+      // The color is written into a style, so only a hex color is used.
+      const color =
+        typeof mark.attrs.color === "string" &&
+        validateColorHex(mark.attrs.color)
+          ? mark.attrs.color
+          : null;
+      const paletteKey = color ? findSuggestionColorKey(color) : undefined;
+
+      return [
+        "span",
+        {
+          class: className,
+          "data-suggestion-id": mark.attrs.id,
+          "data-suggestion-color": paletteKey,
+          style: color ? `--suggestion-color: ${color}` : undefined,
+        },
+      ];
+    },
   };
 }
 

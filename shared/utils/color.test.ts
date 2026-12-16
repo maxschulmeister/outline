@@ -3,10 +3,13 @@ import {
   blendColors,
   cellBackgroundPresets,
   ensureContrast,
+  findSuggestionColorKey,
   hasSufficientContrast,
   highlightPresets,
   palette,
   stringToColor,
+  suggestionColorRules,
+  suggestionColorScales,
   textColorPresets,
   toColorFormats,
   validateColorHex,
@@ -216,4 +219,47 @@ describe("preset colors", () => {
       }
     }
   );
+});
+
+describe("suggestion color scales", () => {
+  it("cover every color in the author palette", () => {
+    for (const hex of palette) {
+      expect(findSuggestionColorKey(hex)).toBeDefined();
+      expect(findSuggestionColorKey(hex.toUpperCase())).toBe(
+        findSuggestionColorKey(hex)
+      );
+    }
+    expect(findSuggestionColorKey("#123456")).toBeUndefined();
+  });
+
+  it.each([
+    ["light", "#1c2023"],
+    ["dark", "#edeeef"],
+  ] as const)(
+    "keep neutral document text high-contrast on rest, hover, and active surfaces in %s mode",
+    (theme, text) => {
+      for (const entry of suggestionColorScales) {
+        const steps = entry[theme];
+        for (const background of [
+          steps.surface,
+          steps.surfaceHover,
+          steps.surfaceActive,
+        ]) {
+          expect(getContrast(text, background)).toBeGreaterThanOrEqual(7);
+        }
+      }
+    }
+  );
+
+  it("emit theme-specific CSS variable rules for each palette hue", () => {
+    const lightRules = suggestionColorRules(false);
+    const darkRules = suggestionColorRules(true);
+
+    for (const entry of suggestionColorScales) {
+      expect(lightRules).toContain(`[data-suggestion-color="${entry.key}"]`);
+      expect(lightRules).toContain(entry.light.surface);
+      expect(darkRules).toContain(entry.dark.surface);
+      expect(entry.light.surface).not.toBe(entry.dark.surface);
+    }
+  });
 });
