@@ -25,7 +25,7 @@ async function clickInLink(trigger: React.ReactElement) {
     button?.dispatchEvent(event);
   });
   const expanded = button?.getAttribute("aria-expanded");
-  await unmount();
+  unmount();
 
   return { event, expanded };
 }
