@@ -81,16 +81,33 @@ describe("Popover dismissal", () => {
   });
 
   it("stays open when onPointerDownOutside prevents it", async () => {
+    // Pressing a control would also move focus out, which closes it.
+    render(<p>Plain text</p>);
     const handler = preventing();
-    const { trigger, outside } = renderPopover({
-      onPointerDownOutside: handler,
-    });
+    const { trigger } = renderPopover({ onPointerDownOutside: handler });
     await open(trigger);
 
-    await userEvent.click(outside);
+    await userEvent.click(page.getByText("Plain text"));
     await afterPaint();
 
     expect(handler).toHaveBeenCalled();
+    expect(isOpen()).toBe(true);
+  });
+
+  it("still focuses a field that is pressed while it stays open", async () => {
+    // The find panel stays open while the document is edited.
+    render(<textarea aria-label="Document" defaultValue="Text" />);
+    const { trigger } = renderPopover({
+      onPointerDownOutside: preventing(),
+      onFocusOutside: preventing(),
+    });
+    await open(trigger);
+
+    const field = page.getByLabelText("Document");
+    await userEvent.click(field);
+    await afterPaint();
+
+    expect(document.activeElement).toBe(field.element());
     expect(isOpen()).toBe(true);
   });
 
@@ -104,6 +121,23 @@ describe("Popover dismissal", () => {
 
     expect(handler).toHaveBeenCalled();
     expect(isOpen()).toBe(true);
+  });
+
+  it("passes the pressed element and the original event to the handler", async () => {
+    // The table menu reads both to leave presses on the table grips alone.
+    const handler = vi.fn((event: Event) => ({
+      target: event.target,
+      detail: event instanceof CustomEvent ? event.detail : undefined,
+    }));
+    const { trigger, outside } = renderPopover({ onInteractOutside: handler });
+    await open(trigger);
+
+    await userEvent.click(outside);
+
+    expect(handler).toHaveReturnedWith({
+      target: outside,
+      detail: { originalEvent: expect.any(PointerEvent) },
+    });
   });
 
   it("stays open when onFocusOutside prevents it", async () => {

@@ -75,40 +75,77 @@ export function preventsDismiss(
     return false;
   }
 
-  const calls: ((event: Event) => void)[] = [];
   if (reason === "escape-key") {
     const { onEscapeKeyDown } = handlers;
-    if (onEscapeKeyDown && event instanceof KeyboardEvent) {
-      calls.push(() => onEscapeKeyDown(event));
-    }
-  } else if (reason === "outside-press") {
-    calls.push(
-      ...[handlers.onPointerDownOutside, handlers.onInteractOutside].filter(
-        (handler) => handler !== undefined
-      )
-    );
-  } else if (reason === "focus-out") {
-    calls.push(
-      ...[handlers.onFocusOutside, handlers.onInteractOutside].filter(
-        (handler) => handler !== undefined
-      )
+    return (
+      !!onEscapeKeyDown &&
+      event instanceof KeyboardEvent &&
+      preventsEscape(onEscapeKeyDown, event)
     );
   }
+  if (reason === "outside-press") {
+    return preventsOutside(
+      [handlers.onPointerDownOutside, handlers.onInteractOutside],
+      event
+    );
+  }
+  if (reason === "focus-out") {
+    return preventsOutside(
+      [handlers.onFocusOutside, handlers.onInteractOutside],
+      event
+    );
+  }
+  return false;
+}
 
-  // Other listeners may have handled the event already, so only a handler
-  // that prevents it now stops the dismissal.
-  const preventedBefore = event.defaultPrevented;
+/**
+ * Runs a Radix Escape handler, which takes the browser's event.
+ *
+ * @param handler the Radix `onEscapeKeyDown` handler.
+ * @param event the browser's event.
+ * @returns whether the handler prevented the dismissal.
+ */
+function preventsEscape(
+  handler: (event: KeyboardEvent) => void,
+  event: KeyboardEvent
+) {
+  // UI SDK has prevented the event already, so only a handler that prevents it
+  // now stops the dismissal.
+  const original = event.preventDefault.bind(event);
   let prevented = false;
-  for (const call of calls) {
-    const original = event.preventDefault.bind(event);
-    event.preventDefault = () => {
-      prevented = true;
-      original();
-    };
-    call(event);
-    event.preventDefault = original;
+  event.preventDefault = () => {
+    prevented = true;
+    original();
+  };
+  handler(event);
+  event.preventDefault = original;
+  return prevented;
+}
+
+/**
+ * Runs Radix outside interaction handlers. Like Radix, they get an event of
+ * their own with the browser's event in its detail. Preventing it keeps the
+ * popup open, while the press still focuses what is under it.
+ *
+ * @param outsideHandlers the Radix handlers for the interaction.
+ * @param originalEvent the browser's event.
+ * @returns whether a handler prevented the dismissal.
+ */
+function preventsOutside(
+  outsideHandlers: (((event: Event) => void) | undefined)[],
+  originalEvent: Event
+) {
+  const target = originalEvent.target ?? document;
+  const event = new CustomEvent("fihub.interactOutside", {
+    cancelable: true,
+    detail: { originalEvent },
+  });
+  for (const handler of outsideHandlers) {
+    if (handler) {
+      target.addEventListener(event.type, handler, { once: true });
+    }
   }
-  return prevented || (!preventedBefore && event.defaultPrevented);
+  return !target.dispatchEvent(event);
 }
 
 /**
