@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { globSync } from "glob";
 import { playwright } from "@vitest/browser-playwright";
+import tailwindcss from "@tailwindcss/vite";
 import swc from "unplugin-swc";
 import { configDefaults, defineConfig } from "vitest/config";
 import { overrides } from "./fihub/vite/overrides";
@@ -162,6 +163,7 @@ export default defineConfig({
       },
       {
         ...sharedConfig,
+        plugins: [...tailwindcss(), ...sharedConfig.plugins],
         // Find the dependencies to optimize up front. Optimizing one found
         // during a run reloads the test page.
         optimizeDeps: {

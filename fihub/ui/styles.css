@@ -101,6 +101,10 @@
     letter-spacing: inherit;
     color: inherit;
     background-color: transparent;
+
+    /* Headers drag the window in the desktop app, which would otherwise take
+       the clicks on controls inside them. */
+    -webkit-app-region: no-drag;
   }
 }
 
